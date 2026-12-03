@@ -93,13 +93,45 @@ const LPODetail = () => {
     }, [id]);
 
     const updateLPO = async () => {
+
         try {
+
             setLoading(true);
-            console.log(lpo);
+
+            const payload = {
+                ...lpo,
+
+                items: (lpo.items || []).map((item) => ({
+                    ...item,
+
+                    quantity:
+                        item.quantity === "" ||
+                            item.quantity === null ||
+                            item.quantity === undefined
+                            ? null
+                            : Number(item.quantity),
+
+                    rate:
+                        item.rate === "" ||
+                            item.rate === null ||
+                            item.rate === undefined
+                            ? null
+                            : Number(item.rate).toFixed(2),
+
+                    amount:
+                        item.amount === "" ||
+                            item.amount === null ||
+                            item.amount === undefined
+                            ? null
+                            : Number(item.amount).toFixed(2),
+                })),
+            };
+
+            console.log("LPO Payload:", payload);
 
             const response = await axios.put(
                 `${baseUrl}lpo/edit/${id}/`,
-                lpo,
+                payload,
                 {
                     headers: {
                         Authorization: `Bearer ${token}`,
@@ -107,16 +139,31 @@ const LPODetail = () => {
                 }
             );
 
-            setLpo(response.data?.data || response.data || lpo);
+            setLpo(
+                response.data?.data ||
+                response.data ||
+                lpo
+            );
+
             toast.success("LPO updated successfully");
+
         } catch (error) {
+
+            console.log(
+                "LPO Update Error:",
+                error.response?.data
+            );
+
             toast.error(
                 error.response?.data?.message ||
                 error.response?.data?.error ||
                 "LPO update failed"
             );
+
         } finally {
+
             setLoading(false);
+
         }
     };
 
@@ -129,6 +176,7 @@ const LPODetail = () => {
         "HR",
         "CEO",
         "COO",
+        "IT",
         "Accounts / Accounting",
     ];
 
@@ -141,6 +189,7 @@ const LPODetail = () => {
         "ADMIN",
         "CEO",
         "COO",
+        "IT",
         "Accounts / Accounting",
     ];
 
@@ -150,6 +199,7 @@ const LPODetail = () => {
         "ADMIN",
         "CEO",
         "COO",
+        "IT",
         "Accounts / Accounting",
     ];
 
@@ -159,32 +209,44 @@ const LPODetail = () => {
         "ADMIN",
         "CEO",
         "COO",
+        "IT",
         "Accounts / Accounting",
     ];
 
     const canEditItems = allowedItemEditRoles.includes(role);
 
     const handleItemChange = (itemIndex, field, value) => {
-        let normalizedValue = value;
 
-        if (field === "quantity") {
-            normalizedValue = value === "" ? null : Number(value);
-        }
-
-        if (field === "amount") {
-            normalizedValue = value === "" ? null : Number(value);
-        }
+        if (!canEditItems) return;
 
         setLpo((previous) => ({
             ...previous,
-            items: (previous.items || []).map((item, index) =>
-                index === itemIndex
-                    ? {
-                        ...item,
-                        [field]: normalizedValue,
-                    }
-                    : item
-            ),
+
+            items: (previous.items || []).map((item, index) => {
+
+                if (index !== itemIndex) {
+                    return item;
+                }
+
+                const updatedItem = {
+                    ...item,
+                    [field]: field === "quantity"
+                        ? (value === "" ? null : Number(value))
+                        : value,
+                };
+
+                if (field === "quantity" || field === "rate") {
+
+                    const quantity = Number(updatedItem.quantity || 0);
+                    const rate = Number(updatedItem.rate || 0);
+
+                    updatedItem.amount = (
+                        quantity * rate
+                    ).toFixed(2);
+                }
+
+                return updatedItem;
+            }),
         }));
     };
 
@@ -970,7 +1032,7 @@ const LPODetail = () => {
                                     <h5 className="fw-bold mb-1">Purchase Items</h5>
                                     <p className="text-muted mb-0 small">
                                         {canEditItems
-                                            ? "Edit the product, description, quantity and amount."
+                                            ? "Edit the product, description, quantity and rate. Amount is calculated automatically."
                                             : "Products included in this local purchase order."}
                                     </p>
                                 </div>
@@ -1024,7 +1086,8 @@ const LPODetail = () => {
                                             <th className="py-3">Product</th>
                                             <th className="py-3">Description</th>
                                             <th className="py-3 text-center">Quantity</th>
-                                            <th className="py-3 text-end pe-4">Amount</th>
+                                            <th className="py-3 text-end">Rate (₹)</th>
+                                            <th className="py-3 text-end pe-4">Amount (₹)</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -1135,23 +1198,19 @@ const LPODetail = () => {
                                                                 }}
                                                             />
                                                         ) : (
-                                                            <Badge
-                                                                pill
-                                                                style={{
-                                                                    background: "#eff6ff",
-                                                                    color: "#2563eb",
-                                                                    padding: "8px 12px",
-                                                                }}
-                                                            >
+                                                            <span className="fw-semibold text-dark">
                                                                 {item.quantity || 0}
-                                                            </Badge>
+                                                            </span>
                                                         )}
                                                     </td>
+                                                    {/* RATE COLUMN */}
+
                                                     <td
-                                                        className="text-end pe-4"
-                                                        style={{ minWidth: 170 }}
+                                                        className="text-end"
+                                                        style={{ minWidth: 160 }}
                                                     >
                                                         {canEditItems ? (
+
                                                             <div
                                                                 className="d-flex align-items-center justify-content-end"
                                                                 style={{ gap: 8 }}
@@ -1164,20 +1223,19 @@ const LPODetail = () => {
                                                                     type="number"
                                                                     min="0"
                                                                     step="0.01"
-                                                                    value={
-                                                                        item.amount === null ||
-                                                                            item.amount === undefined
-                                                                            ? ""
-                                                                            : item.amount
-                                                                    }
+
+                                                                    value={item.rate ?? ""}
+
                                                                     placeholder="0.00"
+
                                                                     onChange={(event) =>
                                                                         handleItemChange(
                                                                             index,
-                                                                            "amount",
+                                                                            "rate",
                                                                             event.target.value
                                                                         )
                                                                     }
+
                                                                     style={{
                                                                         width: 125,
                                                                         minHeight: 40,
@@ -1189,17 +1247,67 @@ const LPODetail = () => {
                                                                     }}
                                                                 />
                                                             </div>
+
                                                         ) : (
+
+                                                            <span className="fw-semibold">
+                                                                {item.rate == null
+                                                                    ? "—"
+                                                                    : formatCurrency(item.rate)}
+                                                            </span>
+
+                                                        )}
+                                                    </td>
+                                                    {/* AMOUNT COLUMN */}
+
+                                                    <td
+                                                        className="text-end pe-4"
+                                                        style={{ minWidth: 170 }}
+                                                    >
+                                                        {canEditItems ? (
+
+                                                            <div
+                                                                className="d-flex align-items-center justify-content-end"
+                                                                style={{ gap: 8 }}
+                                                            >
+                                                                <span className="fw-semibold text-muted">
+                                                                    ₹
+                                                                </span>
+
+                                                                <Input
+                                                                    type="number"
+
+                                                                    value={Number(item.amount || 0).toFixed(2)}
+
+                                                                    readOnly
+
+                                                                    style={{
+                                                                        width: 135,
+                                                                        minHeight: 40,
+                                                                        borderRadius: 10,
+                                                                        background: "#f1f5f9",
+                                                                        borderColor: "#e2e8f0",
+                                                                        textAlign: "right",
+                                                                        fontWeight: 700,
+                                                                        color: "#0f172a",
+                                                                        cursor: "not-allowed",
+                                                                    }}
+                                                                />
+                                                            </div>
+
+                                                        ) : (
+
                                                             <span className="fw-bold">
                                                                 {formatCurrency(item.amount)}
                                                             </span>
+
                                                         )}
                                                     </td>
                                                 </tr>
                                             ))
                                         ) : (
                                             <tr>
-                                                <td colSpan="5" className="text-center py-5">
+                                                <td colSpan="6" className="text-center py-5">
                                                     <i
                                                         className="bx bx-package"
                                                         style={{
@@ -1216,19 +1324,31 @@ const LPODetail = () => {
                                     </tbody>
 
                                     {(lpo.items || []).length > 0 && (
+
                                         <tfoot style={{ background: "#f8fafc" }}>
                                             <tr>
-                                                <td colSpan="3" className="ps-4 py-3 fw-bold">
+
+                                                <td
+                                                    colSpan="3"
+                                                    className="ps-4 py-3 fw-bold"
+                                                >
                                                     Total
                                                 </td>
+
                                                 <td className="text-center py-3 fw-bold">
                                                     {totalQuantity}
                                                 </td>
+
+                                                {/* EMPTY RATE COLUMN */}
+                                                <td></td>
+
                                                 <td className="text-end pe-4 py-3 fw-bold text-primary">
                                                     {formatCurrency(totalAmount)}
                                                 </td>
+
                                             </tr>
                                         </tfoot>
+
                                     )}
                                 </Table>
                             </div>

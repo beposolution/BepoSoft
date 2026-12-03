@@ -363,6 +363,7 @@ const AllLPO = () => {
                                             <th>Invoice</th>
                                             <th>Date</th>
                                             <th>Company</th>
+                                            <th>Total Amount (₹)</th>
                                             <th>Requested By</th>
                                             <th>Approved By</th>
                                             <th>Confirmed By</th>
@@ -411,6 +412,18 @@ const AllLPO = () => {
                                                     </td>
                                                     <td>{lpo.date}</td>
                                                     <td>{lpo.company_name || "-"}</td>
+                                                    <td>
+                                                        <span className="fw-semibold text-dark">
+                                                            ₹ {(lpo.items || []).reduce(
+                                                                (total, item) =>
+                                                                    total + Number(item.amount || 0),
+                                                                0
+                                                            ).toLocaleString("en-IN", {
+                                                                minimumFractionDigits: 2,
+                                                                maximumFractionDigits: 2
+                                                            })}
+                                                        </span>
+                                                    </td>
                                                     <td>{lpo.requested_by_name || "-"}</td>
                                                     <td>{lpo.approved_by_name || "-"}</td>
                                                     <td>{lpo.confirmed_by_name || "-"}</td>

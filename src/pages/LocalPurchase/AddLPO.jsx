@@ -30,7 +30,9 @@ const AddLPO = () => {
             {
                 product: "",
                 product_description: "",
-                quantity: 1
+                quantity: 1,
+                rate: "",
+                amount: 0
             }
         ]
     };
@@ -66,21 +68,28 @@ const AddLPO = () => {
     };
 
 
-    const handleItemChange = (
-        index,
-        field,
-        value
-    ) => {
+    const handleItemChange = (index, field, value) => {
 
-        const updatedItems = [
-            ...lpo.items
-        ];
+        setLpo(prev => {
 
-        updatedItems[index][field] = value;
+            const updatedItems = [...prev.items];
 
-        setLpo({
-            ...lpo,
-            items: updatedItems
+            updatedItems[index] = {
+                ...updatedItems[index],
+                [field]: value
+            };
+
+            updatedItems[index].amount = Number(
+                (
+                    Number(updatedItems[index].quantity || 0) *
+                    Number(updatedItems[index].rate || 0)
+                ).toFixed(2)
+            );
+
+            return {
+                ...prev,
+                items: updatedItems
+            };
         });
     };
 
@@ -92,7 +101,9 @@ const AddLPO = () => {
                 {
                     product: "",
                     product_description: "",
-                    quantity: 1
+                    quantity: 1,
+                    rate: "",
+                    amount: 0
                 }
             ]
         });
@@ -126,12 +137,16 @@ const AddLPO = () => {
                 date: lpo.date,
                 company: Number(lpo.company),
                 note: lpo.note,
-                items:
-                    lpo.items.map(item => ({
-                        product: item.product,
-                        product_description: item.product_description,
-                        quantity: Number(item.quantity)
-                    }))
+                items: lpo.items.map(item => ({
+                    product: item.product,
+                    product_description: item.product_description,
+                    quantity: Number(item.quantity),
+                    rate: Number(item.rate || 0).toFixed(2),
+                    amount: (
+                        Number(item.quantity || 0) *
+                        Number(item.rate || 0)
+                    ).toFixed(2)
+                }))
             };
 
             await axios.post(`${baseUrl}lpo/`,
@@ -375,7 +390,9 @@ const AddLPO = () => {
                                         <tr>
                                             <th>Product</th>
                                             <th>Description</th>
-                                            <th width="150">Quantity</th>
+                                            <th width="120">Quantity</th>
+                                            <th width="150">Rate (₹)</th>
+                                            <th width="150">Amount (₹)</th>
                                             <th width="120">Action</th>
                                         </tr>
                                     </thead>
@@ -437,6 +454,42 @@ const AddLPO = () => {
                                                             }}
                                                         />
                                                     </td>
+                                                    {/* RATE */}
+                                                    <td>
+                                                        <Input
+                                                            type="number"
+                                                            min="0"
+                                                            step="0.01"
+                                                            placeholder="Enter rate"
+                                                            value={item.rate}
+                                                            onChange={(e) =>
+                                                                handleItemChange(
+                                                                    index,
+                                                                    "rate",
+                                                                    e.target.value
+                                                                )
+                                                            }
+                                                            style={{
+                                                                borderRadius: "10px",
+                                                                background: "#f8fafc"
+                                                            }}
+                                                        />
+                                                    </td>
+
+                                                    {/* AMOUNT */}
+                                                    <td>
+                                                        <Input
+                                                            type="number"
+                                                            value={Number(item.amount || 0).toFixed(2)}
+                                                            readOnly
+                                                            style={{
+                                                                borderRadius: "10px",
+                                                                background: "#e2e8f0",
+                                                                fontWeight: "600",
+                                                                color: "#0f172a"
+                                                            }}
+                                                        />
+                                                    </td>
                                                     <td>
                                                         <Button
                                                             color="danger"
@@ -458,6 +511,38 @@ const AddLPO = () => {
                                             ))
                                         }
                                     </tbody>
+                                    <tfoot>
+                                        <tr style={{ background: "#f1f5f9" }}>
+
+                                            <td colSpan="2" className="fw-bold">
+                                                Grand Total
+                                            </td>
+
+                                            <td className="fw-bold">
+                                                {lpo.items.reduce(
+                                                    (total, item) =>
+                                                        total + Number(item.quantity || 0),
+                                                    0
+                                                )}
+                                            </td>
+
+                                            <td></td>
+
+                                            <td className="fw-bold text-success">
+                                                ₹ {lpo.items.reduce(
+                                                    (total, item) =>
+                                                        total + Number(item.amount || 0),
+                                                    0
+                                                ).toLocaleString("en-IN", {
+                                                    minimumFractionDigits: 2,
+                                                    maximumFractionDigits: 2
+                                                })}
+                                            </td>
+
+                                            <td></td>
+
+                                        </tr>
+                                    </tfoot>
                                 </Table>
                             </div>
                         </CardBody>

@@ -30,7 +30,7 @@ const MyLPO = () => {
                     }
                 }
             );
-            
+
             setLpos(res.data.results?.data || []);
 
         } catch (error) {
@@ -196,6 +196,7 @@ const MyLPO = () => {
                                                         <th>Company</th>
                                                         <th> Products </th>
                                                         <th> Quantity</th>
+                                                        <th>Total Amount (₹)</th>
                                                         <th>Requested By</th>
                                                         <th className="text-end">
                                                             Action
@@ -259,6 +260,18 @@ const MyLPO = () => {
                                                                                 0
                                                                             )
                                                                         }
+                                                                    </span>
+                                                                </td>
+                                                                <td>
+                                                                    <span className="fw-semibold text-dark">
+                                                                        ₹ {(lpo.items || []).reduce(
+                                                                            (total, item) =>
+                                                                                total + Number(item.amount || 0),
+                                                                            0
+                                                                        ).toLocaleString("en-IN", {
+                                                                            minimumFractionDigits: 2,
+                                                                            maximumFractionDigits: 2
+                                                                        })}
                                                                     </span>
                                                                 </td>
                                                                 <td>

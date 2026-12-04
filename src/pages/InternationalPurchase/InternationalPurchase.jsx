@@ -1,5 +1,6 @@
 
 import axios from "axios";
+import { createAuditLog } from "../../services/auditService";
 import React, { useState, useEffect, useRef } from "react";
 import {
     Card,
@@ -28,6 +29,7 @@ const InternationalPurchase = () => {
     document.title = "International Purchase | Beposoft";
 
     const token = localStorage.getItem("token");
+    const user = localStorage.getItem("name");
     const BASE_URL = import.meta.env.VITE_APP_KEY;
 
     const productId = useRef(1);
@@ -82,10 +84,6 @@ const InternationalPurchase = () => {
         setError("");
 
         try {
-            console.log(
-                "Fetching companies:",
-                `${BASE_URL}company/data/`
-            );
 
             const response = await axios.get(
                 `${BASE_URL}company/data/`,
@@ -94,11 +92,6 @@ const InternationalPurchase = () => {
                         Authorization: `Bearer ${token}`,
                     },
                 }
-            );
-
-            console.log(
-                "Company API response:",
-                response.data
             );
 
             const companyList =
@@ -137,10 +130,6 @@ const InternationalPurchase = () => {
         setCountryLoading(true);
 
         try {
-            console.log(
-                "Fetching country codes:",
-                `${BASE_URL}country/codes/`
-            );
 
             const response = await axios.get(
                 `${BASE_URL}country/codes/`,
@@ -151,19 +140,12 @@ const InternationalPurchase = () => {
                 }
             );
 
-            console.log("Country API status:", response.status);
-            console.log("Country API response:", response.data);
-
             if (
                 response.data.status === "success" &&
                 Array.isArray(response.data.data)
             ) {
                 setCountryCodes(response.data.data);
 
-                console.log(
-                    "Country codes loaded:",
-                    response.data.data
-                );
             } else {
                 setCountryCodes([]);
                 toast.error("Failed to fetch country codes.");
@@ -184,7 +166,6 @@ const InternationalPurchase = () => {
     };
 
     useEffect(() => {
-        console.log("International Purchase page opened");
 
         if (!token) {
             setError("Authentication token not found.");
@@ -403,6 +384,49 @@ const InternationalPurchase = () => {
     // FORMIK
     // ==========================================
 
+    const createInternationalPurchaseLog = async (values, items, invoice, responseData = {}) => {
+        try {
+            const selectedBuyer = companies.find(company => String(company.id) === String(values.buyer));
+            const selectedCountry = countryCodes.find(country => String(country.id) === String(values.supplierCountry));
+            const purchaseItems = items.map((item, index) => ({
+                ...item,
+                total_price: (Number(item.total_pcs) * Number(item.unit_price)).toFixed(2),
+                reference_image: products[index]?.image?.name ?? "",
+            }));
+            const afterData = {
+                purchase_id: responseData?.id ?? null,
+                invoice,
+                buyer_id: values.buyer,
+                buyer: selectedBuyer?.name ?? values.buyer,
+                date: values.date,
+                supplierCompany: values.supplierCompany.trim(),
+                supplierName: values.supplierName.trim(),
+                supplierEmail: values.supplierEmail.trim(),
+                supplierPhone: values.supplierPhone.trim(),
+                supplierAddress: values.supplierAddress.trim(),
+                supplierCountry_id: values.supplierCountry || null,
+                supplierCountry: selectedCountry?.country_name ?? selectedCountry?.country_code ?? "",
+                description: values.description,
+                status: responseData?.status ?? "Pending",
+                total_products: purchaseItems.length,
+                total_pieces: purchaseItems.reduce((total, item) => total + Number(item.total_pcs), 0),
+                grand_total: purchaseItems.reduce((total, item) => total + Number(item.total_price), 0).toFixed(2),
+                items: purchaseItems,
+                created_user: user ?? "",
+            };
+            const auditCreated = await createAuditLog({
+                action: "international_purchase_created_website",
+                beforeData: {},
+                afterData,
+            });
+            if (!auditCreated) console.error("International Purchase created, but DataLog creation failed.");
+            return auditCreated;
+        } catch (error) {
+            console.error("International Purchase DataLog error:", error);
+            return false;
+        }
+    };
+
     const formik = useFormik({
         initialValues: {
             buyer: "",
@@ -553,16 +577,6 @@ const InternationalPurchase = () => {
                     }
                 );
 
-                console.log(
-                    "Purchase response status:",
-                    response.status
-                );
-
-                console.log(
-                    "Purchase response data:",
-                    response.data
-                );
-
                 if (
                     response.status === 201 &&
                     response.data?.status === "success"
@@ -571,6 +585,12 @@ const InternationalPurchase = () => {
                         response.data?.invoice ??
                         response.data?.data?.invoice ??
                         "";
+
+                    const createdPurchase = response.data?.data ?? { id: response.data?.id ?? null };
+                    const auditCreated = await createInternationalPurchaseLog(values, items, invoice, createdPurchase);
+                    if (!auditCreated) {
+                        toast.warning("Purchase created, but audit log could not be saved.");
+                    }
 
                     setCreatedInvoice(invoice);
 
@@ -911,11 +931,6 @@ const InternationalPurchase = () => {
 
                                                             formik.setFieldValue(
                                                                 "supplierCountry",
-                                                                selectedCountryId
-                                                            );
-
-                                                            console.log(
-                                                                "Selected Country ID:",
                                                                 selectedCountryId
                                                             );
                                                         }}

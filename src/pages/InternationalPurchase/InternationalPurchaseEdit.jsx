@@ -145,6 +145,10 @@ const InternationalPurchaseEdit = () => {
 
     const [purchase, setPurchase] = useState(null);
 
+    const isPurchaseReadOnly = ["approved", "rejected"].includes(
+        String(purchase?.status ?? "").trim().toLowerCase()
+    );
+
     const [formData, setFormData] = useState({
         ...initialForm
     });
@@ -186,6 +190,13 @@ const InternationalPurchaseEdit = () => {
     // ==========================================
 
     const loadPurchaseData = (data) => {
+
+        console.log("Purchase Status:", data.status);
+        console.log("Can Approve:", data.can_approve);
+        console.log("Can Reject:", data.can_reject);
+        console.log("Ordered By:", data.ordered_by);
+        console.log("Approval Count:", data.approval_count);
+        console.log("Already Approved:", data.is_approved_by_me);
 
         setPurchase(data);
 
@@ -401,6 +412,8 @@ const InternationalPurchaseEdit = () => {
 
     const handleChange = (field, value) => {
 
+        if (isPurchaseReadOnly) return;
+
         setFormData((previous) => ({
             ...previous,
             [field]: value
@@ -418,6 +431,8 @@ const InternationalPurchaseEdit = () => {
         field,
         value
     ) => {
+
+        if (isPurchaseReadOnly) return;
 
         setItems((previous) =>
 
@@ -443,6 +458,8 @@ const InternationalPurchaseEdit = () => {
 
     const addItem = () => {
 
+        if (isPurchaseReadOnly) return;
+
         setItems((previous) => [
             ...previous,
             createEmptyItem()
@@ -456,6 +473,8 @@ const InternationalPurchaseEdit = () => {
     // ==========================================
 
     const removeItem = (rowKey) => {
+
+        if (isPurchaseReadOnly) return;
 
         if (items.length <= 1) {
 
@@ -493,6 +512,8 @@ const InternationalPurchaseEdit = () => {
     // ==========================================
 
     const handleImageChange = (rowKey, event) => {
+
+        if (isPurchaseReadOnly) return;
 
         const file = event.target.files?.[0];
 
@@ -718,6 +739,8 @@ const InternationalPurchaseEdit = () => {
 
         event.preventDefault();
 
+        if (isPurchaseReadOnly) return;
+
         if (saving || statusUpdating || loading || !purchase) return;
 
         if (!validateForm()) return;
@@ -926,6 +949,155 @@ const InternationalPurchaseEdit = () => {
     };
 
     // ==========================================
+    // INTERNATIONAL PURCHASE APPROVAL
+    // ==========================================
+
+    const handleApprovalUpdate = async (action) => {
+
+        if (
+            !purchase ||
+            purchase.status !== "confirmed" ||
+            saving ||
+            loading ||
+            statusUpdating
+        ) {
+            return;
+        }
+
+        // Prevent approval when unsaved changes exist
+        if (dirty) {
+            toast.warning(
+                "Save your purchase changes before proceeding with approval."
+            );
+            return;
+        }
+
+        // Validate action
+        if (!["approved", "rejected"].includes(action)) {
+            toast.warning("Invalid approval action.");
+            return;
+        }
+
+        // Check purchase confirmation
+        if (!purchase.ordered_by) {
+            toast.error(
+                "Purchase confirmation is required."
+            );
+            return;
+        }
+
+        // Check approval permissions
+        if (action === "approved") {
+
+            if (purchase.is_approved_by_me) {
+                toast.warning(
+                    "You have already approved this purchase."
+                );
+                return;
+            }
+
+            if (Number(purchase.approval_count || 0) >= 3) {
+                toast.warning(
+                    "All three approvals are already completed."
+                );
+                return;
+            }
+
+            if (purchase.can_approve !== true) {
+                toast.error(
+                    "You do not have permission to approve this purchase."
+                );
+                return;
+            }
+        }
+
+        // Check rejection permission
+        if (
+            action === "rejected" &&
+            purchase.can_reject !== true
+        ) {
+            toast.error(
+                "You do not have permission to reject this purchase."
+            );
+            return;
+        }
+
+        const confirmationMessage =
+            action === "approved"
+                ? `Are you sure you want to approve this purchase? Approval ${Number(purchase.approval_count || 0) + 1} of 3.`
+                : "Are you sure you want to reject this international purchase?";
+
+        if (!window.confirm(confirmationMessage)) {
+            return;
+        }
+
+        setStatusUpdating(true);
+
+        try {
+
+            const response = await axios.put(
+
+                `${baseUrl}international/purchase/${id}/approve/`,
+
+                {
+                    status: action
+                },
+
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json"
+                    }
+                }
+
+            );
+
+            if (
+                response.data.status === "success" &&
+                response.data.data
+            ) {
+
+                // Reload purchase details and approval information
+                loadPurchaseData(response.data.data);
+
+                setSelectedStatus("");
+
+                toast.success(
+                    response.data.message ||
+                    "Purchase approval updated successfully."
+                );
+
+            } else {
+
+                toast.error(
+                    response.data.message ||
+                    "Failed to update purchase approval."
+                );
+
+            }
+
+        } catch (error) {
+
+            console.error(
+                "International purchase approval error:",
+                error.response?.data || error
+            );
+
+            toast.error(
+                error.response?.data?.message ||
+                error.response?.data?.detail ||
+                "Failed to update international purchase approval."
+            );
+
+        } finally {
+
+            setStatusUpdating(false);
+
+        }
+
+    };
+
+    // ==========================================
     // BACK NAVIGATION
     // ==========================================
 
@@ -951,7 +1123,7 @@ const InternationalPurchaseEdit = () => {
 
     const getStatusColor = (status) => {
 
-        switch (status) {
+        switch (String(status ?? "").trim().toLowerCase()) {
 
             case "approved":
                 return "success";
@@ -1004,7 +1176,7 @@ const InternationalPurchaseEdit = () => {
                         event.target.value
                     )
                 }
-                disabled={saving || statusUpdating}
+                disabled={saving || statusUpdating || isPurchaseReadOnly}
                 required={required}
                 placeholder={`Enter ${label.toLowerCase()}`}
             />
@@ -1098,6 +1270,31 @@ const InternationalPurchaseEdit = () => {
             </div>
         );
     }
+
+    // ==========================================
+    // APPROVAL CONDITIONS
+    // ==========================================
+
+    const approvalCount = Number(
+        purchase.approval_count || 0
+    );
+
+    const requiredApprovals = 3;
+
+    const approvalPercentage =
+        (approvalCount / requiredApprovals) * 100;
+
+    const canApprovePurchase =
+        purchase.status === "confirmed" &&
+        Boolean(purchase.ordered_by) &&
+        purchase.can_approve === true &&
+        !purchase.is_approved_by_me &&
+        approvalCount < requiredApprovals;
+
+    const canRejectPurchase =
+        purchase.status === "confirmed" &&
+        Boolean(purchase.ordered_by) &&
+        purchase.can_reject === true;
 
     // ==========================================
     // MAIN PAGE
@@ -1389,7 +1586,7 @@ const InternationalPurchaseEdit = () => {
                                                 placeholder="Select buyer..."
                                                 isSearchable
                                                 isClearable
-                                                isDisabled={saving || statusUpdating}
+                                                isDisabled={saving || statusUpdating || isPurchaseReadOnly}
                                                 styles={selectStyles}
                                                 menuPortalTarget={document.body}
                                                 menuPosition="fixed"
@@ -1493,7 +1690,7 @@ const InternationalPurchaseEdit = () => {
                                                 placeholder="Select country..."
                                                 isSearchable
                                                 isClearable
-                                                isDisabled={saving || statusUpdating}
+                                                isDisabled={saving || statusUpdating || isPurchaseReadOnly}
                                                 styles={selectStyles}
                                                 menuPortalTarget={document.body}
                                                 menuPosition="fixed"
@@ -1515,7 +1712,7 @@ const InternationalPurchaseEdit = () => {
                                                 type="textarea"
                                                 rows={3}
                                                 value={formData.supplierAddress}
-                                                disabled={saving || statusUpdating}
+                                                disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                 onChange={(event) =>
                                                     handleChange(
                                                         "supplierAddress",
@@ -1540,7 +1737,7 @@ const InternationalPurchaseEdit = () => {
                                                 type="textarea"
                                                 rows={3}
                                                 value={formData.description}
-                                                disabled={saving || statusUpdating}
+                                                disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                 onChange={(event) =>
                                                     handleChange(
                                                         "description",
@@ -1578,7 +1775,7 @@ const InternationalPurchaseEdit = () => {
                                     <Button
                                         type="button"
                                         color="primary"
-                                        disabled={saving || statusUpdating}
+                                        disabled={saving || statusUpdating || isPurchaseReadOnly}
                                         onClick={addItem}
                                     >
                                         <i className="bx bx-plus me-1" />
@@ -1694,7 +1891,7 @@ const InternationalPurchaseEdit = () => {
                                                             accept="image/*"
                                                             bsSize="sm"
                                                             className="mt-2"
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             onChange={(event) =>
                                                                 handleImageChange(
                                                                     item.rowKey,
@@ -1710,7 +1907,7 @@ const InternationalPurchaseEdit = () => {
                                                                 color="link"
                                                                 size="sm"
                                                                 className="text-danger p-0 mt-1"
-                                                                disabled={saving || statusUpdating}
+                                                                disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                                 onClick={() =>
                                                                     handleItemChange(
                                                                         item.rowKey,
@@ -1734,7 +1931,7 @@ const InternationalPurchaseEdit = () => {
                                                             type="textarea"
                                                             rows={3}
                                                             value={item.product_name}
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             placeholder="Product name"
                                                             onChange={(event) =>
                                                                 handleItemChange(
@@ -1753,7 +1950,7 @@ const InternationalPurchaseEdit = () => {
 
                                                         <Input
                                                             value={item.color}
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             placeholder="Color"
                                                             onChange={(event) =>
                                                                 handleItemChange(
@@ -1772,7 +1969,7 @@ const InternationalPurchaseEdit = () => {
 
                                                         <Input
                                                             value={item.size}
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             placeholder="Size"
                                                             onChange={(event) =>
                                                                 handleItemChange(
@@ -1794,7 +1991,7 @@ const InternationalPurchaseEdit = () => {
                                                             min="1"
                                                             step="1"
                                                             value={item.total_pcs}
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             onChange={(event) =>
                                                                 handleItemChange(
                                                                     item.rowKey,
@@ -1815,7 +2012,7 @@ const InternationalPurchaseEdit = () => {
                                                             min="0"
                                                             step="0.01"
                                                             value={item.unit_price}
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             onChange={(event) =>
                                                                 handleItemChange(
                                                                     item.rowKey,
@@ -1849,7 +2046,7 @@ const InternationalPurchaseEdit = () => {
                                                             type="textarea"
                                                             rows={3}
                                                             value={item.note}
-                                                            disabled={saving || statusUpdating}
+                                                            disabled={saving || statusUpdating || isPurchaseReadOnly}
                                                             placeholder="Product note"
                                                             onChange={(event) =>
                                                                 handleItemChange(
@@ -1874,6 +2071,7 @@ const InternationalPurchaseEdit = () => {
                                                             disabled={
                                                                 saving ||
                                                                 statusUpdating ||
+                                                                isPurchaseReadOnly ||
                                                                 items.length <= 1
                                                             }
                                                             onClick={() =>
@@ -1933,7 +2131,7 @@ const InternationalPurchaseEdit = () => {
                                     color="primary"
                                     outline
                                     className="mt-3"
-                                    disabled={saving || statusUpdating}
+                                    disabled={saving || statusUpdating || isPurchaseReadOnly}
                                     onClick={addItem}
                                 >
                                     <i className="bx bx-plus me-1" />
@@ -2042,6 +2240,317 @@ const InternationalPurchaseEdit = () => {
                             </CardBody>
                         </Card>
 
+                        {/* PURCHASE APPROVAL — CONFIRMED ONLY */}
+
+                        {purchase.status === "confirmed" && (
+
+                            <Card className="border border-primary mb-3">
+
+                                <CardBody>
+
+                                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+
+                                        <CardTitle tag="h5" className="mb-0">
+
+                                            <i className="bx bx-check-shield me-2" />
+
+                                            International Purchase Approval
+
+                                        </CardTitle>
+
+                                        <Badge color="primary" pill>
+
+                                            {approvalCount}/{requiredApprovals} Approved
+
+                                        </Badge>
+
+                                    </div>
+
+                                    {/* APPROVAL PROGRESS */}
+
+                                    <div className="mb-4">
+
+                                        <div className="d-flex justify-content-between mb-2">
+
+                                            <span className="fw-semibold">
+                                                Approval Progress
+                                            </span>
+
+                                            <span className="text-muted">
+                                                {approvalCount} of {requiredApprovals}
+                                            </span>
+
+                                        </div>
+
+                                        <div
+                                            className="progress"
+                                            style={{ height: "10px" }}
+                                        >
+
+                                            <div
+                                                className="progress-bar bg-success"
+                                                role="progressbar"
+                                                style={{
+                                                    width: `${approvalPercentage}%`
+                                                }}
+                                                aria-valuenow={approvalCount}
+                                                aria-valuemin={0}
+                                                aria-valuemax={requiredApprovals}
+                                            />
+
+                                        </div>
+
+                                    </div>
+
+                                    {/* THREE APPROVAL LEVELS */}
+
+                                    <Row>
+
+                                        {[1, 2, 3].map((level) => {
+
+                                            const approved = Boolean(
+                                                purchase[`approved_by_${level}`]
+                                            );
+
+                                            const approvedName =
+                                                purchase[`approved_by_${level}_name`];
+
+                                            const approvedDate =
+                                                purchase[`approved_at_${level}`];
+
+                                            const approvedSignature =
+                                                purchase[`approved_signature_${level}`];
+
+                                            return (
+
+                                                <Col
+                                                    md={4}
+                                                    key={level}
+                                                    className="mb-3"
+                                                >
+
+                                                    <div className="border rounded p-3 h-100">
+
+                                                        <div className="d-flex justify-content-between align-items-center mb-3">
+
+                                                            <h6 className="mb-0">
+                                                                Approval {level}
+                                                            </h6>
+
+                                                            <Badge
+                                                                color={
+                                                                    approved
+                                                                        ? "success"
+                                                                        : "warning"
+                                                                }
+                                                            >
+
+                                                                {approved
+                                                                    ? "Approved"
+                                                                    : "Pending"}
+
+                                                            </Badge>
+
+                                                        </div>
+
+                                                        <h6>
+
+                                                            {approvedName ||
+                                                                "Awaiting Approval"}
+
+                                                        </h6>
+
+                                                        <small className="text-muted">
+
+                                                            {approvedDate
+                                                                ? new Date(
+                                                                    approvedDate
+                                                                ).toLocaleString("en-IN")
+                                                                : "Not approved yet"}
+
+                                                        </small>
+
+                                                        {approvedSignature && (
+
+                                                            <div className="mt-3">
+
+                                                                <ImagePreview
+                                                                    image={approvedSignature}
+                                                                />
+
+                                                            </div>
+
+                                                        )}
+
+                                                    </div>
+
+                                                </Col>
+
+                                            );
+
+                                        })}
+
+                                    </Row>
+
+                                    {/* UNSAVED CHANGES WARNING */}
+
+                                    {dirty && (
+
+                                        <Alert color="warning">
+
+                                            Save your purchase changes before
+                                            proceeding with approval or rejection.
+
+                                        </Alert>
+
+                                    )}
+
+                                    {/* ALREADY APPROVED MESSAGE */}
+
+                                    {purchase.is_approved_by_me && (
+
+                                        <Alert color="success">
+
+                                            <i className="bx bx-check-circle me-2" />
+
+                                            You have already approved this purchase.
+
+                                        </Alert>
+
+                                    )}
+
+                                    {/* CONFIRMATION REQUIRED */}
+
+                                    {!purchase.ordered_by && (
+
+                                        <Alert color="warning">
+
+                                            Purchase confirmation is required
+                                            before approval.
+
+                                        </Alert>
+
+                                    )}
+
+                                    {/* SIGNATURE INFORMATION */}
+
+                                    {canApprovePurchase && (
+
+                                        <Alert color="info">
+
+                                            <i className="bx bx-info-circle me-2" />
+
+                                            Approval requires your staff signature.
+                                            Three different staff members must
+                                            approve this purchase.
+
+                                        </Alert>
+
+                                    )}
+
+                                    {/* APPROVAL ACTION BUTTONS */}
+
+                                    <div className="d-flex justify-content-end flex-wrap gap-2">
+
+                                        {canRejectPurchase && (
+
+                                            <Button
+
+                                                type="button"
+
+                                                color="danger"
+
+                                                outline
+
+                                                disabled={
+                                                    saving ||
+                                                    statusUpdating ||
+                                                    dirty
+                                                }
+
+                                                onClick={() =>
+                                                    handleApprovalUpdate("rejected")
+                                                }
+
+                                            >
+
+                                                {statusUpdating ? (
+
+                                                    <Spinner
+                                                        size="sm"
+                                                        className="me-2"
+                                                    />
+
+                                                ) : (
+
+                                                    <i className="bx bx-x-circle me-2" />
+
+                                                )}
+
+                                                Reject Purchase
+
+                                            </Button>
+
+                                        )}
+
+                                        {canApprovePurchase && (
+
+                                            <Button
+
+                                                type="button"
+
+                                                color="success"
+
+                                                disabled={
+                                                    saving ||
+                                                    statusUpdating ||
+                                                    dirty
+                                                }
+
+                                                onClick={() =>
+                                                    handleApprovalUpdate("approved")
+                                                }
+
+                                            >
+
+                                                {statusUpdating ? (
+
+                                                    <>
+
+                                                        <Spinner
+                                                            size="sm"
+                                                            className="me-2"
+                                                        />
+
+                                                        Processing...
+
+                                                    </>
+
+                                                ) : (
+
+                                                    <>
+
+                                                        <i className="bx bx-check-circle me-2" />
+
+                                                        Approve Purchase
+                                                        ({approvalCount + 1}/3)
+
+                                                    </>
+
+                                                )}
+
+                                            </Button>
+
+                                        )}
+
+                                    </div>
+
+                                </CardBody>
+
+                            </Card>
+
+                        )}
+
                         {/* SAVE BUTTONS */}
 
                         <Card>
@@ -2074,6 +2583,7 @@ const InternationalPurchaseEdit = () => {
                                             disabled={
                                                 saving ||
                                                 statusUpdating ||
+                                                isPurchaseReadOnly ||
                                                 !dirty ||
                                                 items.length === 0
                                             }
@@ -2135,6 +2645,51 @@ const InternationalPurchaseEdit = () => {
                                 {selectedStatus === "rejected" && <Alert color="warning" className="mt-2 mb-0">This purchase will be marked as rejected.</Alert>}
                             </CardBody>
                         </Card>
+                    )}
+
+
+
+                    {/* FULLY APPROVED PURCHASE */}
+
+                    {String(purchase.status ?? "").trim().toLowerCase() === "approved" && (
+
+                        <Card className="border border-success mb-3">
+
+                            <CardBody>
+
+                                <div className="d-flex align-items-center justify-content-between flex-wrap gap-3">
+
+                                    <div>
+
+                                        <h5 className="text-success mb-1">
+
+                                            <i className="bx bx-check-double me-2" />
+
+                                            International Purchase Fully Approved
+
+                                        </h5>
+
+                                        <p className="text-muted mb-0">
+
+                                            All three staff approvals have been
+                                            successfully completed.
+
+                                        </p>
+
+                                    </div>
+
+                                    <Badge color="success" pill>
+
+                                        {approvalCount}/{requiredApprovals} Approved
+
+                                    </Badge>
+
+                                </div>
+
+                            </CardBody>
+
+                        </Card>
+
                     )}
 
                 </div>

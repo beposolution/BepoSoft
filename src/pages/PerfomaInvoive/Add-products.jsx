@@ -27,6 +27,7 @@ const AddProduct = ({ isOpen, toggle, ProductsFetch, warehouseId }) => {
         "ADMIN",
         "IT",
         "Accounts / Accounting",
+        "Warehouse Admin",
         "HR"
     ].includes(role);
 

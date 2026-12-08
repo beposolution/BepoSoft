@@ -126,10 +126,8 @@ const ImagePreview = ({ file, image }) => {
 const InternationalPurchaseEdit = () => {
 
     const { id } = useParams();
-
     const navigate = useNavigate();
     const location = useLocation();
-
     const sourcePath = location.state?.returnTo;
     const returnPath = typeof sourcePath === "string" &&
         sourcePath.startsWith("/") &&
@@ -138,68 +136,41 @@ const InternationalPurchaseEdit = () => {
         !sourcePath.startsWith("/international-purchase/edit/")
         ? sourcePath
         : "/approved-international-purchase";
-
     const token = localStorage.getItem("token");
-
     const baseUrl = import.meta.env.VITE_APP_KEY;
-
     const [purchase, setPurchase] = useState(null);
-
     const isPurchaseReadOnly = ["approved", "rejected"].includes(
         String(purchase?.status ?? "").trim().toLowerCase()
     );
-
     const [formData, setFormData] = useState({
         ...initialForm
     });
-
     const [items, setItems] = useState([]);
-
     const [companies, setCompanies] = useState([]);
-
     const [countryCodes, setCountryCodes] = useState([]);
-
     const [loading, setLoading] = useState(true);
-
     const [saving, setSaving] = useState(false);
-
     const [error, setError] = useState("");
-
-    const [validationErrors, setValidationErrors] =
-        useState(null);
-
+    const [validationErrors, setValidationErrors] = useState(null);
     const [refreshKey, setRefreshKey] = useState(0);
-
     const [dirty, setDirty] = useState(false);
     const [selectedStatus, setSelectedStatus] = useState("");
     const [statusUpdating, setStatusUpdating] = useState(false);
 
-    // ==========================================
+
     // PAGE TITLE
-    // ==========================================
 
     useEffect(() => {
-
         document.title =
             "Edit International Purchase | Beposoft";
-
     }, []);
 
-    // ==========================================
+
     // LOAD PURCHASE INTO FORM
-    // ==========================================
 
     const loadPurchaseData = (data) => {
 
-        console.log("Purchase Status:", data.status);
-        console.log("Can Approve:", data.can_approve);
-        console.log("Can Reject:", data.can_reject);
-        console.log("Ordered By:", data.ordered_by);
-        console.log("Approval Count:", data.approval_count);
-        console.log("Already Approved:", data.is_approved_by_me);
-
         setPurchase(data);
-
         setFormData({
             buyer: data.buyer ?? "",
             date: data.date || "",
@@ -211,7 +182,6 @@ const InternationalPurchaseEdit = () => {
             supplierCountry: data.supplierCountry ?? "",
             description: data.description || ""
         });
-
         setItems(
             (data.items || []).map((item) => ({
                 rowKey: `existing-${item.id}`,
@@ -230,9 +200,8 @@ const InternationalPurchaseEdit = () => {
         setDirty(false);
     };
 
-    // ==========================================
+
     // GET PURCHASE DETAILS
-    // ==========================================
 
     useEffect(() => {
 
@@ -356,9 +325,8 @@ const InternationalPurchaseEdit = () => {
         refreshKey
     ]);
 
-    // ==========================================
+
     // BUYER OPTIONS
-    // ==========================================
 
     const companyOptions = useMemo(() => {
 
@@ -369,9 +337,8 @@ const InternationalPurchaseEdit = () => {
 
     }, [companies]);
 
-    // ==========================================
+
     // COUNTRY OPTIONS
-    // ==========================================
 
     const countryOptions = useMemo(() => {
 
@@ -406,25 +373,21 @@ const InternationalPurchaseEdit = () => {
         })
     };
 
-    // ==========================================
+
     // FORM FIELD UPDATE
-    // ==========================================
 
     const handleChange = (field, value) => {
 
         if (isPurchaseReadOnly) return;
-
         setFormData((previous) => ({
             ...previous,
             [field]: value
         }));
-
         setDirty(true);
     };
 
-    // ==========================================
+
     // UPDATE PRODUCT ITEM
-    // ==========================================
 
     const handleItemChange = (
         rowKey,
@@ -452,9 +415,7 @@ const InternationalPurchaseEdit = () => {
         setDirty(true);
     };
 
-    // ==========================================
     // ADD NEW PRODUCT
-    // ==========================================
 
     const addItem = () => {
 
@@ -468,14 +429,12 @@ const InternationalPurchaseEdit = () => {
         setDirty(true);
     };
 
-    // ==========================================
+
     // REMOVE PRODUCT
-    // ==========================================
 
     const removeItem = (rowKey) => {
 
         if (isPurchaseReadOnly) return;
-
         if (items.length <= 1) {
 
             toast.warning(
@@ -507,18 +466,14 @@ const InternationalPurchaseEdit = () => {
         setDirty(true);
     };
 
-    // ==========================================
+
     // PRODUCT IMAGE UPLOAD
-    // ==========================================
 
     const handleImageChange = (rowKey, event) => {
 
         if (isPurchaseReadOnly) return;
-
         const file = event.target.files?.[0];
-
         if (!file) return;
-
         if (!file.type.startsWith("image/")) {
 
             toast.error(
@@ -537,22 +492,17 @@ const InternationalPurchaseEdit = () => {
         );
     };
 
-    // ==========================================
+
     // CALCULATE PRODUCT TOTAL
-    // ==========================================
 
     const getItemTotal = (item) => {
-
         const quantity = Number(item.total_pcs) || 0;
-
         const unitPrice = Number(item.unit_price) || 0;
-
         return quantity * unitPrice;
     };
 
-    // ==========================================
+
     // CALCULATE GRAND TOTAL
-    // ==========================================
 
     const totalQuantity = useMemo(() => {
 
@@ -585,55 +535,42 @@ const InternationalPurchaseEdit = () => {
         );
     };
 
-    // ==========================================
+
     // VALIDATE FORM
-    // ==========================================
 
     const validateForm = () => {
 
         if (!formData.date) {
-
             toast.error("Please select purchase date.");
-
             return false;
         }
 
         if (!formData.buyer) {
-
             toast.error("Please select a buyer.");
-
             return false;
         }
 
         if (!formData.supplierCompany.trim()) {
-
             toast.error("Please enter supplier company.");
-
             return false;
         }
 
         if (!formData.supplierCountry) {
-
             toast.error("Please select supplier country.");
-
             return false;
         }
 
         if (items.length === 0) {
-
             toast.error(
                 "At least one purchase item is required."
             );
-
             return false;
         }
 
         for (let index = 0; index < items.length; index++) {
 
             const item = items[index];
-
             const quantity = Number(item.total_pcs);
-
             const unitPrice = Number(item.unit_price);
 
             if (!item.product_name.trim()) {
@@ -689,9 +626,8 @@ const InternationalPurchaseEdit = () => {
         return true;
     };
 
-    // ==========================================
+
     // PUT UPDATE INTERNATIONAL PURCHASE
-    // ==========================================
 
     // Build comparable snapshots from the original and saved API records.
     const buildPurchaseAuditSnapshot = (data) => {
@@ -905,9 +841,8 @@ const InternationalPurchaseEdit = () => {
         }
     };
 
-    // ==========================================
+
     // UPDATE PURCHASE STATUS
-    // ==========================================
 
     const handleStatusUpdate = async () => {
         if (!purchase || purchase.status !== "pending" || saving || loading || statusUpdating) return;
@@ -948,9 +883,8 @@ const InternationalPurchaseEdit = () => {
         }
     };
 
-    // ==========================================
+
     // INTERNATIONAL PURCHASE APPROVAL
-    // ==========================================
 
     const handleApprovalUpdate = async (action) => {
 
@@ -1097,14 +1031,41 @@ const InternationalPurchaseEdit = () => {
 
     };
 
-    // ==========================================
+
+    // DOWNLOAD INTERNATIONAL PURCHASE INVOICE
+
+    const handleDownloadInvoice = () => {
+
+        const invoiceNumber = purchase?.invoice;
+
+        if (!invoiceNumber) {
+            toast.error("Invoice number not available.");
+            return;
+        }
+
+        if (dirty) {
+            toast.warning(
+                "Please save your purchase changes before downloading the invoice."
+            );
+            return;
+        }
+
+        const invoiceUrl =
+            `${baseUrl.replace(/\/+$/, "")}/international/purchase/${encodeURIComponent(invoiceNumber)}/`;
+
+        window.open(
+            invoiceUrl,
+            "_blank",
+            "noopener,noreferrer"
+        );
+    };
+
+
     // BACK NAVIGATION
-    // ==========================================
 
     const handleBack = () => {
 
         if (saving || statusUpdating) return;
-
         if (dirty) {
 
             const confirmed = window.confirm(
@@ -1117,9 +1078,8 @@ const InternationalPurchaseEdit = () => {
         navigate(returnPath);
     };
 
-    // ==========================================
+
     // STATUS COLOR
-    // ==========================================
 
     const getStatusColor = (status) => {
 
@@ -1139,9 +1099,8 @@ const InternationalPurchaseEdit = () => {
         }
     };
 
-    // ==========================================
+
     // RENDER INPUT FIELD
-    // ==========================================
 
     const renderInput = (
         label,
@@ -1184,55 +1143,41 @@ const InternationalPurchaseEdit = () => {
         </FormGroup>
     );
 
-    // ==========================================
+
     // LOADING STATE
-    // ==========================================
 
     if (loading) {
 
         return (
 
             <div className="page-content">
-
                 <div className="container-fluid">
-
                     <Breadcrumbs
                         title="International Purchase"
                         breadcrumbItem="EDIT PURCHASE"
                     />
-
                     <Card>
-
                         <CardBody className="text-center py-5">
-
                             <Spinner color="primary" />
-
                             <p className="text-muted mt-3 mb-0">
                                 Loading international purchase...
                             </p>
-
                         </CardBody>
-
                     </Card>
-
                 </div>
-
             </div>
         );
     }
 
-    // ==========================================
+
     // ERROR STATE
-    // ==========================================
 
     if (error || !purchase) {
 
         return (
 
             <div className="page-content">
-
                 <div className="container-fluid">
-
                     <Breadcrumbs
                         title="International Purchase"
                         breadcrumbItem="EDIT PURCHASE"
@@ -1264,16 +1209,13 @@ const InternationalPurchaseEdit = () => {
                         <i className="bx bx-refresh me-1" />
                         Retry
                     </Button>
-
                 </div>
-
             </div>
         );
     }
 
-    // ==========================================
+
     // APPROVAL CONDITIONS
-    // ==========================================
 
     const approvalCount = Number(
         purchase.approval_count || 0
@@ -1296,18 +1238,14 @@ const InternationalPurchaseEdit = () => {
         Boolean(purchase.ordered_by) &&
         purchase.can_reject === true;
 
-    // ==========================================
+
     // MAIN PAGE
-    // ==========================================
 
     return (
 
         <React.Fragment>
-
             <div className="page-content">
-
                 <div className="container-fluid">
-
                     <Breadcrumbs
                         title="International Purchase"
                         breadcrumbItem="EDIT PURCHASE"
@@ -1316,7 +1254,6 @@ const InternationalPurchaseEdit = () => {
                     {/* PAGE HEADER */}
 
                     <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-
                         <div>
 
                             <h4 className="mb-1">
@@ -1338,28 +1275,41 @@ const InternationalPurchaseEdit = () => {
                             </Badge>
 
                             {dirty && (
-
                                 <Badge
                                     color="warning"
                                     className="ms-2"
                                 >
                                     Unsaved Changes
                                 </Badge>
-
                             )}
-
                         </div>
 
-                        <Button
-                            color="secondary"
-                            outline
-                            disabled={saving || statusUpdating}
-                            onClick={handleBack}
-                        >
-                            <i className="bx bx-arrow-back me-1" />
-                            Back to Purchases
-                        </Button>
+                        <div className="d-flex align-items-center flex-wrap gap-2">
+                            <Button
+                                type="button"
+                                color="success"
+                                disabled={
+                                    saving ||
+                                    statusUpdating ||
+                                    !purchase?.invoice
+                                }
+                                onClick={handleDownloadInvoice}
+                            >
+                                <i className="bx bx-download me-1" />
+                                Download Invoice
+                            </Button>
 
+                            <Button
+                                type="button"
+                                color="secondary"
+                                outline
+                                disabled={saving || statusUpdating}
+                                onClick={handleBack}
+                            >
+                                <i className="bx bx-arrow-back me-1" />
+                                Back to Purchases
+                            </Button>
+                        </div>
                     </div>
 
 
@@ -1367,131 +1317,80 @@ const InternationalPurchaseEdit = () => {
                     {/* SUMMARY CARDS */}
 
                     <Row>
-
                         <Col xl={4} md={4}>
-
                             <Card>
-
                                 <CardBody>
-
                                     <div className="d-flex align-items-center">
-
                                         <div className="flex-grow-1">
-
                                             <p className="text-muted mb-2">
                                                 Product Items
                                             </p>
-
                                             <h4 className="mb-0 text-primary">
                                                 {items.length}
                                             </h4>
-
                                         </div>
 
                                         <div className="avatar-sm">
-
                                             <span className="avatar-title bg-primary bg-soft text-primary rounded-circle font-size-24">
-
                                                 <i className="bx bx-package" />
-
                                             </span>
-
                                         </div>
-
                                     </div>
-
                                 </CardBody>
-
                             </Card>
-
                         </Col>
 
                         <Col xl={4} md={4}>
-
                             <Card>
-
                                 <CardBody>
-
                                     <div className="d-flex align-items-center">
-
                                         <div className="flex-grow-1">
-
                                             <p className="text-muted mb-2">
                                                 Total Quantity
                                             </p>
-
                                             <h4 className="mb-0 text-warning">
                                                 {totalQuantity}
                                             </h4>
-
                                         </div>
 
                                         <div className="avatar-sm">
-
                                             <span className="avatar-title bg-warning bg-soft text-warning rounded-circle font-size-24">
-
                                                 <i className="bx bx-cube" />
-
                                             </span>
-
                                         </div>
-
                                     </div>
-
                                 </CardBody>
-
                             </Card>
-
                         </Col>
 
                         <Col xl={4} md={4}>
-
                             <Card>
-
                                 <CardBody>
-
                                     <div className="d-flex align-items-center">
-
                                         <div className="flex-grow-1">
-
                                             <p className="text-muted mb-2">
                                                 Grand Total
                                             </p>
-
                                             <h4 className="mb-0 text-success">
                                                 {formatAmount(grandTotal)}
                                             </h4>
-
                                         </div>
-
                                         <div className="avatar-sm">
-
                                             <span className="avatar-title bg-success bg-soft text-success rounded-circle font-size-24">
-
                                                 <i className="bx bx-calculator" />
-
                                             </span>
-
                                         </div>
-
                                     </div>
-
                                 </CardBody>
-
                             </Card>
-
                         </Col>
-
                     </Row>
 
                     {/* VALIDATION ERRORS */}
 
                     {validationErrors && (
-
                         <Alert color="danger">
-
                             <h6>Validation failed</h6>
-
                             <pre
                                 className="mb-0"
                                 style={{
@@ -1504,9 +1403,7 @@ const InternationalPurchaseEdit = () => {
                                     2
                                 )}
                             </pre>
-
                         </Alert>
-
                     )}
 
                     <Form onSubmit={handleSubmit}>
@@ -1514,23 +1411,15 @@ const InternationalPurchaseEdit = () => {
                         {/* PURCHASE DETAILS */}
 
                         <Card>
-
                             <CardBody>
-
                                 <CardTitle className="h4 mb-4">
-
                                     <i className="bx bx-file me-2" />
-
                                     Purchase Details
-
                                 </CardTitle>
 
                                 <Row>
-
                                     <Col xl={4} md={6}>
-
                                         <FormGroup>
-
                                             <Label className="fw-semibold">
                                                 Invoice Number
                                             </Label>
@@ -1540,26 +1429,20 @@ const InternationalPurchaseEdit = () => {
                                                 readOnly
                                                 className="bg-light"
                                             />
-
                                         </FormGroup>
-
                                     </Col>
 
                                     <Col xl={4} md={6}>
-
                                         {renderInput(
                                             "Purchase Date",
                                             "date",
                                             "date",
                                             true
                                         )}
-
                                     </Col>
 
                                     <Col xl={4} md={6}>
-
                                         <FormGroup>
-
                                             <Label className="fw-semibold">
                                                 Buyer
                                                 <span className="text-danger ms-1">*</span>
@@ -1567,7 +1450,6 @@ const InternationalPurchaseEdit = () => {
 
                                             <Select
                                                 options={companyOptions}
-
                                                 value={
                                                     companyOptions.find(
                                                         (option) =>
@@ -1575,14 +1457,12 @@ const InternationalPurchaseEdit = () => {
                                                             String(formData.buyer)
                                                     ) || null
                                                 }
-
                                                 onChange={(option) =>
                                                     handleChange(
                                                         "buyer",
                                                         option?.value || ""
                                                     )
                                                 }
-
                                                 placeholder="Select buyer..."
                                                 isSearchable
                                                 isClearable
@@ -1591,77 +1471,56 @@ const InternationalPurchaseEdit = () => {
                                                 menuPortalTarget={document.body}
                                                 menuPosition="fixed"
                                             />
-
                                         </FormGroup>
-
                                     </Col>
-
                                 </Row>
-
                             </CardBody>
-
                         </Card>
 
                         {/* SUPPLIER DETAILS */}
 
                         <Card>
-
                             <CardBody>
-
                                 <CardTitle className="h4 mb-4">
-
                                     <i className="bx bx-buildings me-2" />
-
                                     Supplier Details
-
                                 </CardTitle>
 
                                 <Row>
-
                                     <Col xl={4} md={6}>
-
                                         {renderInput(
                                             "Supplier Company",
                                             "supplierCompany",
                                             "text",
                                             true
                                         )}
-
                                     </Col>
 
                                     <Col xl={4} md={6}>
-
                                         {renderInput(
                                             "Supplier Name",
                                             "supplierName"
                                         )}
-
                                     </Col>
 
                                     <Col xl={4} md={6}>
-
                                         {renderInput(
                                             "Supplier Email",
                                             "supplierEmail",
                                             "email"
                                         )}
-
                                     </Col>
 
                                     <Col xl={4} md={6}>
-
                                         {renderInput(
                                             "Supplier Phone",
                                             "supplierPhone",
                                             "tel"
                                         )}
-
                                     </Col>
 
                                     <Col xl={4} md={6}>
-
                                         <FormGroup>
-
                                             <Label className="fw-semibold">
                                                 Supplier Country
                                                 <span className="text-danger ms-1">*</span>
@@ -1669,7 +1528,6 @@ const InternationalPurchaseEdit = () => {
 
                                             <Select
                                                 options={countryOptions}
-
                                                 value={
                                                     countryOptions.find(
                                                         (option) =>
@@ -1679,14 +1537,12 @@ const InternationalPurchaseEdit = () => {
                                                             )
                                                     ) || null
                                                 }
-
                                                 onChange={(option) =>
                                                     handleChange(
                                                         "supplierCountry",
                                                         option?.value || ""
                                                     )
                                                 }
-
                                                 placeholder="Select country..."
                                                 isSearchable
                                                 isClearable
@@ -1695,15 +1551,11 @@ const InternationalPurchaseEdit = () => {
                                                 menuPortalTarget={document.body}
                                                 menuPosition="fixed"
                                             />
-
                                         </FormGroup>
-
                                     </Col>
 
                                     <Col xl={12}>
-
                                         <FormGroup>
-
                                             <Label className="fw-semibold">
                                                 Supplier Address
                                             </Label>
@@ -1720,15 +1572,11 @@ const InternationalPurchaseEdit = () => {
                                                     )
                                                 }
                                             />
-
                                         </FormGroup>
-
                                     </Col>
 
                                     <Col xl={12}>
-
                                         <FormGroup>
-
                                             <Label className="fw-semibold">
                                                 Description
                                             </Label>
@@ -1745,31 +1593,20 @@ const InternationalPurchaseEdit = () => {
                                                     )
                                                 }
                                             />
-
                                         </FormGroup>
-
                                     </Col>
-
                                 </Row>
-
                             </CardBody>
-
                         </Card>
 
                         {/* PURCHASE ITEMS */}
 
                         <Card>
-
                             <CardBody>
-
                                 <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
-
                                     <CardTitle className="h4 mb-0">
-
                                         <i className="bx bx-package me-2" />
-
                                         Purchase Order Items
-
                                     </CardTitle>
 
                                     <Button
@@ -1781,11 +1618,9 @@ const InternationalPurchaseEdit = () => {
                                         <i className="bx bx-plus me-1" />
                                         Add Product
                                     </Button>
-
                                 </div>
 
                                 <div className="table-responsive">
-
                                     <Table
                                         bordered
                                         className="align-middle mb-0"
@@ -1793,57 +1628,40 @@ const InternationalPurchaseEdit = () => {
                                             minWidth: "1450px"
                                         }}
                                     >
-
                                         <thead className="table-light">
-
                                             <tr>
-
                                                 <th>#</th>
-
                                                 <th style={{ width: "200px" }}>
                                                     Image
                                                 </th>
-
                                                 <th style={{ minWidth: "250px" }}>
                                                     Product Name
                                                 </th>
-
                                                 <th style={{ minWidth: "110px" }}>
                                                     Color
                                                 </th>
-
                                                 <th style={{ minWidth: "100px" }}>
                                                     Size
                                                 </th>
-
                                                 <th style={{ minWidth: "110px" }}>
                                                     Total PCS
                                                 </th>
-
                                                 <th style={{ minWidth: "130px" }}>
                                                     Unit Price
                                                 </th>
-
                                                 <th style={{ minWidth: "130px" }}>
                                                     Total Price
                                                 </th>
-
                                                 <th style={{ minWidth: "200px" }}>
                                                     Note
                                                 </th>
-
                                                 <th>Action</th>
-
                                             </tr>
-
                                         </thead>
 
                                         <tbody>
-
                                             {items.length === 0 && (
-
                                                 <tr>
-
                                                     <td
                                                         colSpan={10}
                                                         className="text-center text-muted py-4"
@@ -1851,36 +1669,26 @@ const InternationalPurchaseEdit = () => {
                                                         No purchase items.
                                                         Click Add Product.
                                                     </td>
-
                                                 </tr>
-
                                             )}
 
                                             {items.map((item, index) => (
-
                                                 <tr key={item.rowKey}>
-
                                                     <td>
-
                                                         {index + 1}
-
                                                         {!item.id && (
-
                                                             <Badge
                                                                 color="info"
                                                                 className="d-block mt-1"
                                                             >
                                                                 New
                                                             </Badge>
-
                                                         )}
-
                                                     </td>
 
                                                     {/* PRODUCT IMAGE */}
 
                                                     <td>
-
                                                         <ImagePreview
                                                             file={item.imageFile}
                                                             image={item.image}
@@ -1901,7 +1709,6 @@ const InternationalPurchaseEdit = () => {
                                                         />
 
                                                         {item.imageFile && (
-
                                                             <Button
                                                                 type="button"
                                                                 color="link"
@@ -1918,15 +1725,12 @@ const InternationalPurchaseEdit = () => {
                                                             >
                                                                 Cancel new image
                                                             </Button>
-
                                                         )}
-
                                                     </td>
 
                                                     {/* PRODUCT NAME */}
 
                                                     <td>
-
                                                         <Input
                                                             type="textarea"
                                                             rows={3}
@@ -1941,13 +1745,11 @@ const InternationalPurchaseEdit = () => {
                                                                 )
                                                             }
                                                         />
-
                                                     </td>
 
                                                     {/* COLOR */}
 
                                                     <td>
-
                                                         <Input
                                                             value={item.color}
                                                             disabled={saving || statusUpdating || isPurchaseReadOnly}
@@ -1960,13 +1762,11 @@ const InternationalPurchaseEdit = () => {
                                                                 )
                                                             }
                                                         />
-
                                                     </td>
 
                                                     {/* SIZE */}
 
                                                     <td>
-
                                                         <Input
                                                             value={item.size}
                                                             disabled={saving || statusUpdating || isPurchaseReadOnly}
@@ -1979,13 +1779,11 @@ const InternationalPurchaseEdit = () => {
                                                                 )
                                                             }
                                                         />
-
                                                     </td>
 
                                                     {/* QUANTITY */}
 
                                                     <td>
-
                                                         <Input
                                                             type="number"
                                                             min="1"
@@ -2000,13 +1798,11 @@ const InternationalPurchaseEdit = () => {
                                                                 )
                                                             }
                                                         />
-
                                                     </td>
 
                                                     {/* UNIT PRICE */}
 
                                                     <td>
-
                                                         <Input
                                                             type="number"
                                                             min="0"
@@ -2021,13 +1817,11 @@ const InternationalPurchaseEdit = () => {
                                                                 )
                                                             }
                                                         />
-
                                                     </td>
 
                                                     {/* TOTAL PRICE */}
 
                                                     <td>
-
                                                         <Input
                                                             value={formatAmount(
                                                                 getItemTotal(item)
@@ -2035,13 +1829,11 @@ const InternationalPurchaseEdit = () => {
                                                             readOnly
                                                             className="bg-light text-success fw-bold"
                                                         />
-
                                                     </td>
 
                                                     {/* NOTE */}
 
                                                     <td>
-
                                                         <Input
                                                             type="textarea"
                                                             rows={3}
@@ -2056,13 +1848,11 @@ const InternationalPurchaseEdit = () => {
                                                                 )
                                                             }
                                                         />
-
                                                     </td>
 
                                                     {/* DELETE PRODUCT */}
 
                                                     <td className="text-center">
-
                                                         <Button
                                                             type="button"
                                                             color="danger"
@@ -2082,48 +1872,30 @@ const InternationalPurchaseEdit = () => {
                                                         >
                                                             <i className="bx bx-trash font-size-16" />
                                                         </Button>
-
                                                     </td>
-
                                                 </tr>
-
                                             ))}
-
                                         </tbody>
 
                                         <tfoot className="table-light">
-
                                             <tr>
-
                                                 <td
                                                     colSpan={5}
                                                     className="text-end fw-bold"
                                                 >
                                                     TOTAL
                                                 </td>
-
                                                 <td className="fw-bold">
-
                                                     {totalQuantity}
-
                                                 </td>
-
                                                 <td />
-
                                                 <td className="text-success fw-bold">
-
                                                     {formatAmount(grandTotal)}
-
                                                 </td>
-
                                                 <td colSpan={2} />
-
                                             </tr>
-
                                         </tfoot>
-
                                     </Table>
-
                                 </div>
 
                                 <Button
@@ -2137,31 +1909,22 @@ const InternationalPurchaseEdit = () => {
                                     <i className="bx bx-plus me-1" />
                                     Add Another Product
                                 </Button>
-
                             </CardBody>
-
                         </Card>
 
                         {/* APPROVAL DETAILS */}
 
                         <Card>
-
                             <CardBody>
-
                                 <CardTitle className="h4 mb-4">
-
                                     <i className="bx bx-check-shield me-2" />
-
                                     Approval Details
-
                                 </CardTitle>
 
                                 <Alert color="info">
-
                                     Approval information is read-only.
                                     Updating this purchase does not change
                                     its existing status or approval records.
-
                                 </Alert>
 
                                 <Row>
@@ -2243,50 +2006,35 @@ const InternationalPurchaseEdit = () => {
                         {/* PURCHASE APPROVAL — CONFIRMED ONLY */}
 
                         {purchase.status === "confirmed" && (
-
                             <Card className="border border-primary mb-3">
-
                                 <CardBody>
-
                                     <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-
                                         <CardTitle tag="h5" className="mb-0">
-
                                             <i className="bx bx-check-shield me-2" />
-
                                             International Purchase Approval
-
                                         </CardTitle>
 
                                         <Badge color="primary" pill>
-
                                             {approvalCount}/{requiredApprovals} Approved
-
                                         </Badge>
-
                                     </div>
 
                                     {/* APPROVAL PROGRESS */}
 
                                     <div className="mb-4">
-
                                         <div className="d-flex justify-content-between mb-2">
-
                                             <span className="fw-semibold">
                                                 Approval Progress
                                             </span>
-
                                             <span className="text-muted">
                                                 {approvalCount} of {requiredApprovals}
                                             </span>
-
                                         </div>
 
                                         <div
                                             className="progress"
                                             style={{ height: "10px" }}
                                         >
-
                                             <div
                                                 className="progress-bar bg-success"
                                                 role="progressbar"
@@ -2297,9 +2045,7 @@ const InternationalPurchaseEdit = () => {
                                                 aria-valuemin={0}
                                                 aria-valuemax={requiredApprovals}
                                             />
-
                                         </div>
-
                                     </div>
 
                                     {/* THREE APPROVAL LEVELS */}
@@ -2328,9 +2074,7 @@ const InternationalPurchaseEdit = () => {
                                                     key={level}
                                                     className="mb-3"
                                                 >
-
                                                     <div className="border rounded p-3 h-100">
-
                                                         <div className="d-flex justify-content-between align-items-center mb-3">
 
                                                             <h6 className="mb-0">
@@ -2344,209 +2088,137 @@ const InternationalPurchaseEdit = () => {
                                                                         : "warning"
                                                                 }
                                                             >
-
                                                                 {approved
                                                                     ? "Approved"
                                                                     : "Pending"}
-
                                                             </Badge>
-
                                                         </div>
 
                                                         <h6>
-
                                                             {approvedName ||
                                                                 "Awaiting Approval"}
-
                                                         </h6>
 
                                                         <small className="text-muted">
-
                                                             {approvedDate
                                                                 ? new Date(
                                                                     approvedDate
                                                                 ).toLocaleString("en-IN")
                                                                 : "Not approved yet"}
-
                                                         </small>
 
                                                         {approvedSignature && (
-
                                                             <div className="mt-3">
-
                                                                 <ImagePreview
                                                                     image={approvedSignature}
                                                                 />
-
                                                             </div>
-
                                                         )}
-
                                                     </div>
-
                                                 </Col>
-
                                             );
-
                                         })}
-
                                     </Row>
 
                                     {/* UNSAVED CHANGES WARNING */}
 
                                     {dirty && (
-
                                         <Alert color="warning">
-
                                             Save your purchase changes before
                                             proceeding with approval or rejection.
-
                                         </Alert>
-
                                     )}
 
                                     {/* ALREADY APPROVED MESSAGE */}
 
                                     {purchase.is_approved_by_me && (
-
                                         <Alert color="success">
-
                                             <i className="bx bx-check-circle me-2" />
-
                                             You have already approved this purchase.
-
                                         </Alert>
-
                                     )}
 
                                     {/* CONFIRMATION REQUIRED */}
 
                                     {!purchase.ordered_by && (
-
                                         <Alert color="warning">
-
                                             Purchase confirmation is required
                                             before approval.
-
                                         </Alert>
-
                                     )}
 
                                     {/* SIGNATURE INFORMATION */}
 
                                     {canApprovePurchase && (
-
                                         <Alert color="info">
-
                                             <i className="bx bx-info-circle me-2" />
-
                                             Approval requires your staff signature.
                                             Three different staff members must
                                             approve this purchase.
-
                                         </Alert>
-
                                     )}
 
                                     {/* APPROVAL ACTION BUTTONS */}
 
                                     <div className="d-flex justify-content-end flex-wrap gap-2">
-
                                         {canRejectPurchase && (
-
                                             <Button
-
                                                 type="button"
-
                                                 color="danger"
-
                                                 outline
-
                                                 disabled={
                                                     saving ||
                                                     statusUpdating ||
                                                     dirty
                                                 }
-
                                                 onClick={() =>
                                                     handleApprovalUpdate("rejected")
                                                 }
-
                                             >
-
                                                 {statusUpdating ? (
-
                                                     <Spinner
                                                         size="sm"
                                                         className="me-2"
                                                     />
-
                                                 ) : (
-
                                                     <i className="bx bx-x-circle me-2" />
-
                                                 )}
-
                                                 Reject Purchase
-
                                             </Button>
-
                                         )}
 
                                         {canApprovePurchase && (
-
                                             <Button
-
                                                 type="button"
-
                                                 color="success"
-
                                                 disabled={
                                                     saving ||
                                                     statusUpdating ||
                                                     dirty
                                                 }
-
                                                 onClick={() =>
                                                     handleApprovalUpdate("approved")
                                                 }
-
                                             >
-
                                                 {statusUpdating ? (
-
                                                     <>
-
                                                         <Spinner
                                                             size="sm"
                                                             className="me-2"
                                                         />
-
                                                         Processing...
-
                                                     </>
-
                                                 ) : (
-
                                                     <>
-
                                                         <i className="bx bx-check-circle me-2" />
-
                                                         Approve Purchase
                                                         ({approvalCount + 1}/3)
-
                                                     </>
-
                                                 )}
-
                                             </Button>
-
                                         )}
-
                                     </div>
-
                                 </CardBody>
-
                             </Card>
 
                         )}

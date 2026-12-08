@@ -516,7 +516,7 @@ const SidebarContent = (props) => {
               </li>
             ) : null}
 
-            {/* {role === 'ADMIN' || role === 'HR' || role === 'CMO' || role === "Accounts / Accounting" || role === 'IT' || role === 'CEO' || role === 'COO' ? (
+            {role === 'ADMIN' || role === 'HR' || role === 'CMO' || role === "Accounts / Accounting" || role === 'IT' || role === 'CEO' || role === 'COO' ? (
               <>
                 <li>
                   <Link to="/#" className="has-arrow">
@@ -527,10 +527,22 @@ const SidebarContent = (props) => {
                     <li>
                       <Link to="/international/purchase/create/">{props.t("Create Purchase")}</Link>
                     </li>
+                    <li>
+                      <Link to="/international/purchase/pending/">{props.t("Pending Purchases")}</Link>
+                    </li>
+                    <li>
+                      <Link to="/international/purchase/confirmed/">{props.t("Confirmed Purchases")}</Link>
+                    </li>
+                    <li>
+                      <Link to="/international/purchase/approved/">{props.t("Approved Purchases")}</Link>
+                    </li>
+                    <li>
+                      <Link to="/international/purchase/rejected/">{props.t("Rejecetd Purchases")}</Link>
+                    </li>
                   </ul>
                 </li>
               </>
-            ) : null} */}
+            ) : null}
 
             {role === 'Marketing' ? (
               <li>

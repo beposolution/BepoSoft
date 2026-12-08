@@ -495,6 +495,11 @@ import StaffCompleteReport from "../pages/Staff/StaffCompleteReport";
 import PendingProformaInvoices from "../pages/PerfomaInvoive/PendingProformaInvoices";
 import CompanyGstReport from "../pages/DashboardJob/CompanyGstReport";
 import InternationalPurchase from "../pages/InternationalPurchase/InternationalPurchase";
+import PendingInternationalPurchase from "../pages/InternationalPurchase/PendingInternationalPurchase";
+import ApprovedInternationalPurchase from "../pages/InternationalPurchase/ApprovedInternationalPurchase";
+import ConfirmedInternationalPurchase from "../pages/InternationalPurchase/ConfirmedInternationalPurchase";
+import RejectedInternationalPurchase from "../pages/InternationalPurchase/RejectedInternationalPurchase";
+import InternationalPurchaseEdit from "../pages/InternationalPurchase/InternationalPurchaseEdit";
 
 
 
@@ -849,7 +854,12 @@ const authProtectedRoutes = [
 
 
   // international purchase
-  {path: "/international/purchase/create/", component: <InternationalPurchase/>},
+  { path: "/international/purchase/create/", component: <InternationalPurchase /> },
+  { path: "/international/purchase/pending/", component: <PendingInternationalPurchase /> },
+  { path: "/international/purchase/approved/", component: <ApprovedInternationalPurchase /> },
+  { path: "/international/purchase/confirmed/", component: <ConfirmedInternationalPurchase /> },
+  { path: "/international/purchase/rejected/", component: <RejectedInternationalPurchase /> },
+  { path: "/international-purchase/edit/:id", component: <InternationalPurchaseEdit /> },
 
 
   // Seller details

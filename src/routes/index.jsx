@@ -500,6 +500,7 @@ import ApprovedInternationalPurchase from "../pages/InternationalPurchase/Approv
 import ConfirmedInternationalPurchase from "../pages/InternationalPurchase/ConfirmedInternationalPurchase";
 import RejectedInternationalPurchase from "../pages/InternationalPurchase/RejectedInternationalPurchase";
 import InternationalPurchaseEdit from "../pages/InternationalPurchase/InternationalPurchaseEdit";
+import RackWiseProductReport from "../pages/Resports/RackWiseProductReport";
 
 
 
@@ -819,6 +820,7 @@ const authProtectedRoutes = [
   { path: "/product/stock/export/report/", component: <ProductStockExportReport />, },
   { path: "/order/items/excel/export/report/", component: <OrderItemsExcelExportReport />, },
   { path: "/shipping/address/excel/export/report/", component: <ShippingAddressExcelExportReport />, },
+  { path: "/warehouse/rack/report/", component: <RackWiseProductReport /> },
 
 
 

@@ -14,6 +14,7 @@ import {
 } from "reactstrap";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import { createAuditLog } from "../../services/auditService";
 
 const AddLPO = () => {
 
@@ -30,6 +31,7 @@ const AddLPO = () => {
             {
                 product: "",
                 product_description: "",
+                unit: "",
                 quantity: 1,
                 rate: "",
                 amount: 0
@@ -37,6 +39,22 @@ const AddLPO = () => {
         ]
     };
     const [lpo, setLpo] = useState(initialState);
+
+    const getCompanyNameById = (value) => {
+        if (
+            value === null ||
+            value === undefined ||
+            value === ""
+        ) {
+            return "";
+        }
+
+        const matchedCompany = companies.find(
+            (company) => String(company.id) === String(value)
+        );
+
+        return matchedCompany?.name ?? "";
+    };
 
     useEffect(() => {
         fetchCompanies();
@@ -101,6 +119,7 @@ const AddLPO = () => {
                 {
                     product: "",
                     product_description: "",
+                    unit: "",
                     quantity: 1,
                     rate: "",
                     amount: 0
@@ -129,19 +148,37 @@ const AddLPO = () => {
 
     const submitLPO = async () => {
 
+        // Prevent duplicate submissions
+        if (loading) {
+            return;
+        }
+
         try {
 
             setLoading(true);
+
+            // GET COMPANY NAME FOR AUDIT LOG
+
+            const selectedCompanyName =
+                getCompanyNameById(lpo.company);
+
+            // CREATE ORIGINAL API PAYLOAD
 
             const payload = {
                 date: lpo.date,
                 company: Number(lpo.company),
                 note: lpo.note,
+
                 items: lpo.items.map(item => ({
                     product: item.product,
                     product_description: item.product_description,
+                    unit: item.unit,
                     quantity: Number(item.quantity),
-                    rate: Number(item.rate || 0).toFixed(2),
+
+                    rate: Number(
+                        item.rate || 0
+                    ).toFixed(2),
+
                     amount: (
                         Number(item.quantity || 0) *
                         Number(item.rate || 0)
@@ -149,7 +186,41 @@ const AddLPO = () => {
                 }))
             };
 
-            await axios.post(`${baseUrl}lpo/`,
+            const totalQuantity = payload.items.reduce(
+                (total, item) =>
+                    total + Number(item.quantity || 0),
+                0
+            );
+
+            const grandTotal = payload.items.reduce(
+                (total, item) =>
+                    total + Number(item.amount || 0),
+                0
+            ).toFixed(2);
+
+            const afterSnapshot = {
+                date: lpo.date ?? "",
+                company: selectedCompanyName,
+                note: lpo.note ?? "",
+                items: payload.items.map(item => ({
+
+                    product: item.product ?? "",
+                    product_description: item.product_description ?? "",
+                    unit: item.unit ?? "",
+                    quantity: item.quantity,
+                    rate: item.rate,
+                    amount: item.amount
+
+                })),
+
+                total_quantity: totalQuantity,
+                grand_total: grandTotal
+            };
+
+            // CREATE LOCAL PURCHASE ORDER
+
+            const response = await axios.post(
+                `${baseUrl}lpo/`,
                 payload,
                 {
                     headers: {
@@ -159,10 +230,64 @@ const AddLPO = () => {
                 }
             );
 
-            toast.success("LPO created successfully");
-            setLpo(initialState);
+            // CHECK LPO CREATION SUCCESS
+
+            if (
+                response.status >= 200 &&
+                response.status < 300
+            ) {
+
+                // CREATE AUDIT LOG
+
+                try {
+
+                    const auditCreated =
+                        await createAuditLog({
+
+                            action:
+                                "lpo_created_website",
+
+                            beforeData: {},
+
+                            afterData: afterSnapshot
+
+                        });
+
+                    if (!auditCreated) {
+
+                        console.error(
+                            "LPO created successfully, but DataLog creation failed."
+                        );
+
+                    }
+
+                } catch (auditError) {
+
+                    console.error(
+                        "LPO created successfully, but DataLog creation failed:",
+                        auditError
+                    );
+
+                }
+
+                // SUCCESS MESSAGE
+
+                toast.success(
+                    "LPO created successfully"
+                );
+
+                // RESET FORM
+
+                setLpo(initialState);
+
+            }
 
         } catch (error) {
+
+            console.error(
+                "Failed to create LPO:",
+                error
+            );
 
             toast.error(
                 error.response?.data?.message ||
@@ -170,8 +295,11 @@ const AddLPO = () => {
             );
 
         } finally {
+
             setLoading(false);
+
         }
+
     };
 
 
@@ -390,6 +518,7 @@ const AddLPO = () => {
                                         <tr>
                                             <th>Product</th>
                                             <th>Description</th>
+                                            <th width="120">Unit</th>
                                             <th width="120">Quantity</th>
                                             <th width="150">Rate (₹)</th>
                                             <th width="150">Amount (₹)</th>
@@ -427,6 +556,25 @@ const AddLPO = () => {
                                                                 handleItemChange(
                                                                     index,
                                                                     "product_description",
+                                                                    e.target.value
+                                                                )
+                                                            }
+                                                            style={{
+                                                                borderRadius: "10px",
+                                                                background: "#f8fafc"
+                                                            }}
+                                                        />
+                                                    </td>
+                                                    <td>
+                                                        <Input
+                                                            type="text"
+                                                            value={item.unit || ""}
+                                                            placeholder="Enter unit"
+                                                            maxLength={50}
+                                                            onChange={(e) =>
+                                                                handleItemChange(
+                                                                    index,
+                                                                    "unit",
                                                                     e.target.value
                                                                 )
                                                             }
@@ -514,7 +662,7 @@ const AddLPO = () => {
                                     <tfoot>
                                         <tr style={{ background: "#f1f5f9" }}>
 
-                                            <td colSpan="2" className="fw-bold">
+                                            <td colSpan="3" className="fw-bold">
                                                 Grand Total
                                             </td>
 

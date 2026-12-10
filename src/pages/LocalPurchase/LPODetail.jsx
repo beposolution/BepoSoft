@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
     Badge,
@@ -16,6 +16,7 @@ import {
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useParams } from "react-router-dom";
+import { createAuditLog } from "../../services/auditService";
 
 const LPODetail = () => {
     const { id } = useParams();
@@ -29,6 +30,69 @@ const LPODetail = () => {
     const [role, setRole] = useState("");
     const [banks, setBanks] = useState([]);
     const [companyData, setCompanyData] = useState([]);
+    const originalLPORef = useRef(null);
+
+    const createLPOSnapshot = (data) => {
+
+        if (!data) return {};
+
+        const formatAmount = (value) => {
+            if (
+                value === null ||
+                value === undefined ||
+                value === ""
+            ) {
+                return null;
+            }
+
+            return Number(value).toFixed(2);
+        };
+
+        const items = (data.items || []).map((item) => ({
+            id: item.id ?? null,
+            product: item.product ?? "",
+            product_description:
+                item.product_description ?? "",
+            unit: item.unit ?? "",
+            quantity:
+                item.quantity == null ||
+                    item.quantity === ""
+                    ? null
+                    : Number(item.quantity),
+            rate: formatAmount(item.rate),
+            amount: formatAmount(item.amount)
+        }));
+
+        const totalQuantity = items.reduce(
+            (total, item) =>
+                total + Number(item.quantity || 0),
+            0
+        );
+
+        const grandTotal = items.reduce(
+            (total, item) =>
+                total + Number(item.amount || 0),
+            0
+        ).toFixed(2);
+
+        return {
+            lpo_id: data.id ?? id,
+            invoice: data.invoice ?? "",
+            date: data.date ?? "",
+            company_id: data.company ?? null,
+            company: data.company_name ?? "",
+            bank_id: data.bank ?? null,
+            bank: data.bank_name ?? "",
+            note: data.note ?? "",
+            status: data.status ?? "",
+            requested_by: data.requested_by_name ?? "",
+            approved_by: data.approved_by_name ?? "",
+            confirmed_by: data.confirmed_by_name ?? "",
+            items: items,
+            total_quantity: totalQuantity,
+            grand_total: grandTotal
+        };
+    };
 
     useEffect(() => {
         setRole((localStorage.getItem("active") || "").trim());
@@ -69,14 +133,25 @@ const LPODetail = () => {
         try {
             setPageLoading(true);
 
-            const response = await axios.get(`${baseUrl}lpo/edit/${id}/`, {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
+            const response = await axios.get(
+                `${baseUrl}lpo/edit/${id}/`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
 
-            setLpo(response.data);
-            console.log("data", response.data)
+            const fetchedLPO = response.data;
+
+            // Store original LPO data for audit log
+            originalLPORef.current = JSON.parse(
+                JSON.stringify(fetchedLPO)
+            );
+
+            // Set editable LPO data
+            setLpo(fetchedLPO);
+
         } catch (error) {
             toast.error(
                 error.response?.data?.message ||
@@ -94,15 +169,32 @@ const LPODetail = () => {
 
     const updateLPO = async () => {
 
+        if (
+            loading ||
+            statusLoading ||
+            !lpo ||
+            !originalLPORef.current
+        ) {
+            return;
+        }
+
         try {
 
             setLoading(true);
+
+            // BEFORE DATA FOR AUDIT LOG
+
+            const beforeSnapshot = createLPOSnapshot(
+                originalLPORef.current
+            );
 
             const payload = {
                 ...lpo,
 
                 items: (lpo.items || []).map((item) => ({
                     ...item,
+
+                    unit: item.unit ?? "",
 
                     quantity:
                         item.quantity === "" ||
@@ -124,10 +216,15 @@ const LPODetail = () => {
                             item.amount === undefined
                             ? null
                             : Number(item.amount).toFixed(2),
+
                 })),
             };
 
             console.log("LPO Payload:", payload);
+
+            // =====================================================
+            // UPDATE LPO API
+            // =====================================================
 
             const response = await axios.put(
                 `${baseUrl}lpo/edit/${id}/`,
@@ -139,11 +236,72 @@ const LPODetail = () => {
                 }
             );
 
-            setLpo(
+            // =====================================================
+            // GET UPDATED LPO DATA
+            // =====================================================
+
+            const responseData =
                 response.data?.data ||
                 response.data ||
-                lpo
+                {};
+
+            const updatedLPO = {
+                ...payload,
+                ...responseData,
+                items: Array.isArray(responseData.items)
+                    ? responseData.items
+                    : payload.items
+
+            };
+
+            // AFTER DATA FOR AUDIT LOG
+
+            const afterSnapshot = createLPOSnapshot(
+                updatedLPO
             );
+
+            // UPDATE ORIGINAL SNAPSHOT
+
+            originalLPORef.current = JSON.parse(
+                JSON.stringify(updatedLPO)
+            );
+
+            setLpo(updatedLPO);
+
+            // CREATE AUDIT LOG ONLY IF DATA CHANGED
+
+            if (
+                JSON.stringify(beforeSnapshot) !==
+                JSON.stringify(afterSnapshot)
+            ) {
+
+                try {
+
+                    const auditCreated = await createAuditLog({
+                        action: "lpo_updated_website",
+                        beforeData: beforeSnapshot,
+                        afterData: afterSnapshot
+                    });
+
+                    if (!auditCreated) {
+
+                        console.error(
+                            "LPO updated successfully, but DataLog creation failed."
+                        );
+
+                    }
+
+                } catch (auditError) {
+
+                    console.error(
+                        "LPO update audit log failed:",
+                        auditError
+                    );
+
+                }
+
+            }
+
 
             toast.success("LPO updated successfully");
 
@@ -290,21 +448,74 @@ const LPODetail = () => {
     }, [lpo, role, isAccountingRole]);
 
     const updateLPOStatus = async (newStatus) => {
-        if (!newStatus || newStatus === lpo.status) return;
+
+        if (
+            !lpo ||
+            !originalLPORef.current ||
+            loading ||
+            statusLoading ||
+            !newStatus ||
+            newStatus === lpo.status
+        ) {
+            return;
+        }
+
+        // =====================================================
+        // STORE PREVIOUS STATUS
+        // =====================================================
 
         const previousStatus = lpo.status;
 
+        const originalData = originalLPORef.current;
+
+        // =====================================================
+        // BEFORE DATA FOR STATUS AUDIT
+        // =====================================================
+
+        const beforeSnapshot = {
+
+            lpo_id: originalData.id ?? id,
+
+            invoice: originalData.invoice ?? "",
+
+            status: originalData.status ?? "",
+
+            requested_by:
+                originalData.requested_by_name ?? "",
+
+            approved_by:
+                originalData.approved_by_name ?? "",
+
+            confirmed_by:
+                originalData.confirmed_by_name ?? ""
+
+        };
+
+        // =====================================================
+        // OPTIMISTIC STATUS UPDATE
+        // =====================================================
+
         setLpo((previous) => ({
+
             ...previous,
+
             status: newStatus,
+
         }));
 
         try {
+
             setStatusLoading(true);
+
+            // =================================================
+            // UPDATE STATUS API
+            // =================================================
 
             const response = await axios.patch(
                 `${baseUrl}lpo/status/${id}/`,
-                { status: newStatus },
+                {
+                    status: newStatus
+                },
                 {
                     headers: {
                         Authorization: `Bearer ${token}`,
@@ -312,7 +523,87 @@ const LPODetail = () => {
                 }
             );
 
-            setLpo(response.data?.data || response.data);
+            // GET UPDATED STATUS DATA
+
+            const responseData =
+                response.data?.data ||
+                response.data ||
+                {};
+
+            const updatedStatusData = {
+
+                status:
+                    responseData.status ?? newStatus,
+
+                requested_by_name:
+                    responseData.requested_by_name ??
+                    originalData.requested_by_name,
+
+                approved_by_name:
+                    responseData.approved_by_name !== undefined
+                        ? responseData.approved_by_name
+                        : originalData.approved_by_name,
+
+                confirmed_by_name:
+                    responseData.confirmed_by_name !== undefined
+                        ? responseData.confirmed_by_name
+                        : originalData.confirmed_by_name
+
+            };
+
+            // AFTER DATA FOR STATUS AUDIT
+
+            const afterSnapshot = {
+                lpo_id: originalData.id ?? id,
+                invoice: originalData.invoice ?? "",
+                status: updatedStatusData.status,
+                requested_by: updatedStatusData.requested_by_name ?? "",
+                approved_by: updatedStatusData.approved_by_name ?? "",
+                confirmed_by: updatedStatusData.confirmed_by_name ?? ""
+            };
+
+            // UPDATE ORIGINAL SAVED DATA
+
+            originalLPORef.current = JSON.parse(
+                JSON.stringify({
+                    ...originalData,
+                    ...updatedStatusData
+                })
+            );
+
+            // Preserve unsaved editable form fields
+            setLpo((previous) => ({
+                ...previous,
+                ...updatedStatusData
+            }));
+
+            // CREATE STATUS AUDIT LOG
+
+            try {
+
+                const auditCreated = await createAuditLog({
+                    action: "lpo_status_updated_website",
+                    beforeData: beforeSnapshot,
+                    afterData: afterSnapshot
+                });
+
+                if (!auditCreated) {
+
+                    console.error(
+                        "LPO status updated, but DataLog creation failed."
+                    );
+
+                }
+
+            } catch (auditError) {
+
+                console.error(
+                    "LPO status audit log failed:",
+                    auditError
+                );
+
+            }
+
             toast.success(
                 response.data?.message ||
                 "LPO status updated successfully"
@@ -943,7 +1234,7 @@ const LPODetail = () => {
                                         <Input
                                             type="select"
                                             value={lpo.status || "pending"}
-                                            disabled={statusLoading || restrictedStatusLocked}
+                                            disabled={loading || statusLoading || restrictedStatusLocked}
                                             onChange={(event) =>
                                                 updateLPOStatus(event.target.value)
                                             }
@@ -1032,7 +1323,7 @@ const LPODetail = () => {
                                     <h5 className="fw-bold mb-1">Purchase Items</h5>
                                     <p className="text-muted mb-0 small">
                                         {canEditItems
-                                            ? "Edit the product, description, quantity and rate. Amount is calculated automatically."
+                                            ? "Edit the product, description, unit, quantity and rate. Amount is calculated automatically."
                                             : "Products included in this local purchase order."}
                                     </p>
                                 </div>
@@ -1054,7 +1345,7 @@ const LPODetail = () => {
                                 <Button
                                     color="primary"
                                     onClick={updateLPO}
-                                    disabled={loading}
+                                    disabled={loading || statusLoading}
                                     style={{
                                         borderRadius: 12,
                                         minHeight: 42,
@@ -1085,6 +1376,7 @@ const LPODetail = () => {
                                             <th className="ps-4 py-3">#</th>
                                             <th className="py-3">Product</th>
                                             <th className="py-3">Description</th>
+                                            <th className="py-3 text-center">Unit</th>
                                             <th className="py-3 text-center">Quantity</th>
                                             <th className="py-3 text-end">Rate (₹)</th>
                                             <th className="py-3 text-end pe-4">Amount (₹)</th>
@@ -1163,6 +1455,38 @@ const LPODetail = () => {
                                                         ) : (
                                                             <span className="text-muted">
                                                                 {item.product_description || "—"}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    {/* UNIT COLUMN */}
+
+                                                    <td className="text-center" style={{ minWidth: 120 }}>
+                                                        {canEditItems ? (
+                                                            <Input
+                                                                type="text"
+                                                                value={item.unit ?? ""}
+                                                                placeholder="Enter unit"
+                                                                maxLength={50}
+                                                                onChange={(event) =>
+                                                                    handleItemChange(
+                                                                        index,
+                                                                        "unit",
+                                                                        event.target.value
+                                                                    )
+                                                                }
+                                                                style={{
+                                                                    width: 110,
+                                                                    minHeight: 40,
+                                                                    margin: "0 auto",
+                                                                    borderRadius: 10,
+                                                                    background: "#f8fafc",
+                                                                    borderColor: "#e2e8f0",
+                                                                    textAlign: "center",
+                                                                }}
+                                                            />
+                                                        ) : (
+                                                            <span className="fw-semibold text-dark">
+                                                                {item.unit || "—"}
                                                             </span>
                                                         )}
                                                     </td>
@@ -1307,7 +1631,7 @@ const LPODetail = () => {
                                             ))
                                         ) : (
                                             <tr>
-                                                <td colSpan="6" className="text-center py-5">
+                                                <td colSpan="7" className="text-center py-5">
                                                     <i
                                                         className="bx bx-package"
                                                         style={{
@@ -1329,7 +1653,7 @@ const LPODetail = () => {
                                             <tr>
 
                                                 <td
-                                                    colSpan="3"
+                                                    colSpan="4"
                                                     className="ps-4 py-3 fw-bold"
                                                 >
                                                     Total

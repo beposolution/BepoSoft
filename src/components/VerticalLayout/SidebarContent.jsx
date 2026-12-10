@@ -516,7 +516,7 @@ const SidebarContent = (props) => {
               </li>
             ) : null}
 
-            {role === 'ADMIN' || role === 'HR' || role === 'CMO' || role === "Accounts / Accounting" || role === 'IT' || role === 'CEO' || role === 'COO' ? (
+            {role === 'ADMIN' || role === 'HR' || role === 'CMO' || role === "Accounts / Accounting" || role === 'IT' || role === 'CEO' || role === 'COO' || role === 'CSO' ? (
               <>
                 <li>
                   <Link to="/#" className="has-arrow">
@@ -930,6 +930,9 @@ const SidebarContent = (props) => {
                       <li>
                         <Link to="/product/stock/export/report/">{props.t("Product Stock Export Report")}</Link>
                       </li>
+                      <li>
+                        <Link to="/warehouse/rack/report/">{props.t("Rack Wise Product Report")}</Link>
+                      </li>
 
                       <li>
                         <Link to="/order/items/excel/export/report/">{props.t("Order Items Excel Export Report")}</Link>
@@ -971,6 +974,9 @@ const SidebarContent = (props) => {
 
                   <li>
                     <Link to="/product/rack/usability/report/">{props.t("Product Stock Rack Report")}</Link>
+                  </li>
+                  <li>
+                    <Link to="/warehouse/rack/report/">{props.t("Rack Wise Product Report")}</Link>
                   </li>
 
                 </ul>

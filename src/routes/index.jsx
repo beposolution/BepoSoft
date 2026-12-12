@@ -501,6 +501,7 @@ import ConfirmedInternationalPurchase from "../pages/InternationalPurchase/Confi
 import RejectedInternationalPurchase from "../pages/InternationalPurchase/RejectedInternationalPurchase";
 import InternationalPurchaseEdit from "../pages/InternationalPurchase/InternationalPurchaseEdit";
 import RackWiseProductReport from "../pages/Resports/RackWiseProductReport";
+import MyMonthlySalary from "../pages/Staff/MyMonthlySalary";
 
 
 
@@ -568,6 +569,7 @@ const authProtectedRoutes = [
   { path: "/staff/salary/details/", component: <StaffMonthlySalaryCalculation /> },
   { path: "/staff/monthly/salary/report/", component: <StaffMonthlySalaryReport /> },
   { path: "/staff/:staffId/report/", component: <StaffCompleteReport /> },
+  { path: "/my/monthly/salary/", component: <MyMonthlySalary /> },
   // Team
   { path: "/sales/team/add/", component: <AddTeam /> },
   { path: "/sales/team/members/add/", component: <AddTeamMembers /> },

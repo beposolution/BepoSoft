@@ -423,6 +423,775 @@ const AttendanceCalendar = ({ token }) => {
 };
 
 
+const MySalaryCard = ({ token, fullWidth = false }) => {
+    const navigate = useNavigate();
+
+    const [period, setPeriod] = useState(() => {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), 1);
+    });
+
+    const [records, setRecords] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [refresh, setRefresh] = useState(0);
+
+    const month = period.getMonth() + 1;
+    const year = period.getFullYear();
+
+    const now = new Date();
+
+    const isCurrentMonth =
+        year === now.getFullYear() &&
+        month === now.getMonth() + 1;
+
+    // =====================================================
+    // FETCH MONTHLY SALARY
+    // =====================================================
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        const fetchSalary = async () => {
+            setLoading(true);
+            setError("");
+            setRecords([]);
+
+            try {
+                if (!token) {
+                    throw new Error("Please log in again.");
+                }
+
+                const configuredBase = import.meta.env.VITE_APP_KEY;
+
+                if (!configuredBase) {
+                    throw new Error("API configuration is missing.");
+                }
+
+                const base = configuredBase.trim().replace(/\/+$/, "");
+
+                const apiUrl = `${base}/staff/my/monthly/salary/`;
+
+                const response = await axios.get(apiUrl, {
+                    headers: {
+                        Authorization: `Bearer ${token.trim()}`,
+                        Accept: "application/json",
+                    },
+                    params: {
+                        month: Number(month),
+                        year: Number(year),
+                    },
+                    timeout: 120000,
+                    signal: controller.signal,
+                });
+
+                if (controller.signal.aborted) return;
+
+                const body = response.data;
+
+                if (
+                    response.status !== 200 ||
+                    body?.status !== "success" ||
+                    !Array.isArray(body?.data)
+                ) {
+                    throw new Error(
+                        body?.message || "Invalid salary API response."
+                    );
+                }
+
+                const salaryRecords = body.data.filter(
+                    (record) =>
+                        record &&
+                        Number(record.month) === Number(month) &&
+                        Number(record.year) === Number(year)
+                );
+
+                setRecords(salaryRecords);
+                setError("");
+
+            } catch (err) {
+                if (
+                    controller.signal.aborted ||
+                    err.code === "ERR_CANCELED"
+                ) {
+                    return;
+                }
+
+                setRecords([]);
+
+                const responseData = err.response?.data;
+
+                if (
+                    err.response?.status === 404 &&
+                    responseData?.message ===
+                    "Salary has not been added for this staff"
+                ) {
+                    setError("");
+                    return;
+                }
+
+                console.error("SALARY API ERROR:", {
+                    url: err.config?.url,
+                    params: err.config?.params,
+                    code: err.code,
+                    status: err.response?.status,
+                    message: err.message,
+                });
+
+                if (
+                    err.code === "ECONNABORTED" ||
+                    err.code === "ETIMEDOUT"
+                ) {
+                    setError("Salary server timeout. Please try again.");
+
+                } else if (err.response?.status === 401) {
+                    setError("Please log in again.");
+
+                } else if (err.response?.status === 403) {
+                    setError("Access denied.");
+
+                } else if (err.response?.status === 404) {
+                    setError(
+                        responseData?.message ||
+                        responseData?.detail ||
+                        "Salary details not found."
+                    );
+
+                } else if (err.response?.status >= 500) {
+                    setError("Salary server error. Please try again.");
+
+                } else if (err.code === "ERR_NETWORK") {
+                    setError("Network connection error.");
+
+                } else {
+                    setError(
+                        responseData?.message ||
+                        err.message ||
+                        "Unable to load salary details."
+                    );
+                }
+
+            } finally {
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        fetchSalary();
+
+        return () => controller.abort();
+
+    }, [token, month, year, refresh]);
+
+    // =====================================================
+    // MONTH NAVIGATION
+    // =====================================================
+
+    const moveMonth = (delta) => {
+        const next = new Date(
+            year,
+            month - 1 + delta,
+            1
+        );
+
+        const currentMonth = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            1
+        );
+
+        if (
+            next.getFullYear() >= 1900 &&
+            next <= currentMonth
+        ) {
+            setPeriod(next);
+        }
+    };
+
+    // =====================================================
+    // FORMAT SALARY VALUES
+    // =====================================================
+
+    const formatValue = (value, money = true) => {
+        if (
+            value == null ||
+            String(value).trim() === "" ||
+            !Number.isFinite(Number(value))
+        ) {
+            return "—";
+        }
+
+        return Number(value).toLocaleString(
+            "en-IN",
+            money
+                ? {
+                    style: "currency",
+                    currency: "INR",
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                }
+                : {
+                    maximumFractionDigits: 2,
+                }
+        );
+    };
+
+    // =====================================================
+    // SALARY FIELDS
+    // =====================================================
+
+    const fields = [
+        ["Monthly Salary", "monthly_salary"],
+        ["Gross Salary", "gross_salary"],
+        ["Total Additions", "total_additions"],
+        ["Total Deductions", "total_deductions"],
+        ["Absent Days", "absent", false],
+    ];
+
+    // =====================================================
+    // FULL WIDTH SALARY CARD FOR ADMIN & CEO
+    // =====================================================
+
+    if (fullWidth) {
+        return (
+            <Card
+                className="border-0 shadow-sm mb-0"
+                onClick={() => navigate("/my/monthly/salary/")}
+                style={{
+                    width: "100%",
+                    borderRadius: "18px",
+                    background:
+                        "linear-gradient(135deg, #56b0ff, #2873f7)",
+                    color: "#ffffff",
+                    cursor: "pointer",
+                }}
+            >
+                <CardBody
+                    style={{
+                        padding: "12px 16px",
+                        minWidth: 0,
+                    }}
+                >
+                    {/* HEADER */}
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+
+                        <div>
+                            <h5
+                                className="fw-bold mb-1"
+                                style={{
+                                    color: "#ffffff",
+                                    fontSize: "18px",
+                                }}
+                            >
+                                My Salary
+                            </h5>
+
+                            <p
+                                className="mb-0"
+                                style={{
+                                    fontSize: "11px",
+                                    color: "#ffffff",
+                                }}
+                            >
+                                Monthly Salary Summary
+                            </p>
+                        </div>
+
+                        {/* MONTH NAVIGATION */}
+                        <div className="d-flex align-items-center gap-2">
+
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-light"
+                                aria-label="Previous salary month"
+                                disabled={
+                                    year === 1900 && month === 1
+                                }
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    moveMonth(-1);
+                                }}
+                            >
+                                ‹
+                            </button>
+
+                            <span
+                                className="fw-semibold text-center"
+                                style={{
+                                    fontSize: "12px",
+                                    minWidth: "85px",
+                                    color: "#ffffff",
+                                }}
+                            >
+                                {period.toLocaleDateString("en-IN", {
+                                    month: "short",
+                                    year: "numeric",
+                                })}
+                            </span>
+
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-light"
+                                aria-label="Next salary month"
+                                disabled={isCurrentMonth}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    moveMonth(1);
+                                }}
+                            >
+                                ›
+                            </button>
+
+                        </div>
+                    </div>
+
+                    {/* LOADING STATE */}
+                    {loading ? (
+                        <div
+                            className="d-flex justify-content-center align-items-center gap-2"
+                            style={{
+                                background: "#ffffff",
+                                borderRadius: "12px",
+                                padding: "14px",
+                                color: "#64748b",
+                                fontSize: "12px",
+                            }}
+                        >
+                            <div
+                                className="spinner-border spinner-border-sm text-primary"
+                                role="status"
+                            />
+
+                            Loading salary details...
+                        </div>
+
+                    ) : error ? (
+
+                        /* ERROR STATE */
+                        <div
+                            className="d-flex justify-content-between align-items-center flex-wrap gap-2"
+                            style={{
+                                background: "#ffffff",
+                                borderRadius: "12px",
+                                padding: "12px 16px",
+                            }}
+                        >
+                            <span
+                                style={{
+                                    color: "#dc2626",
+                                    fontSize: "12px",
+                                }}
+                            >
+                                {error}
+                            </span>
+
+                            <Button
+                                size="sm"
+                                color="primary"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRefresh((prev) => prev + 1);
+                                }}
+                            >
+                                Try Again
+                            </Button>
+                        </div>
+
+                    ) : records.length === 0 ? (
+
+                        /* EMPTY STATE */
+                        <div
+                            className="text-center"
+                            style={{
+                                background: "#ffffff",
+                                borderRadius: "12px",
+                                padding: "12px",
+                            }}
+                        >
+                            <div
+                                style={{
+                                    fontSize: "13px",
+                                    fontWeight: "700",
+                                    color: "#334155",
+                                }}
+                            >
+                                Salary Not Available
+                            </div>
+
+                            <div
+                                style={{
+                                    fontSize: "11px",
+                                    color: "#64748b",
+                                    marginTop: "3px",
+                                }}
+                            >
+                                Salary details have not been added yet.
+                            </div>
+                        </div>
+
+                    ) : (
+
+                        /* HORIZONTAL SALARY SUMMARY */
+                        records.map((salary, index) => (
+                            <div
+                                key={salary.id ?? index}
+                                className={index > 0 ? "mt-2" : ""}
+                            >
+                                {records.length > 1 && (
+                                    <div
+                                        className="mb-2"
+                                        style={{
+                                            fontSize: "12px",
+                                            fontWeight: "600",
+                                        }}
+                                    >
+                                        Salary Record {index + 1}
+                                    </div>
+                                )}
+
+                                <Row className="g-2">
+
+                                    {[
+                                        [
+                                            "Final Salary",
+                                            "final_salary",
+                                            true,
+                                        ],
+                                        ...fields,
+                                    ].map(
+                                        ([label, key, money = true]) => (
+                                            <Col
+                                                key={key}
+                                                xs={6}
+                                                sm={4}
+                                                md={4}
+                                                lg={2}
+                                                xl={2}
+                                            >
+                                                <div
+                                                    style={{
+                                                        background:
+                                                            key === "final_salary"
+                                                                ? "#eff6ff"
+                                                                : "#ffffff",
+                                                        borderRadius: "12px",
+                                                        padding: "10px 14px",
+                                                        height: "100%",
+                                                        minHeight: "72px",
+                                                        display: "flex",
+                                                        flexDirection: "column",
+                                                        justifyContent: "center",
+                                                        borderLeft:
+                                                            key === "final_salary"
+                                                                ? "4px solid #16a34a"
+                                                                : "none",
+                                                    }}
+                                                >
+                                                    <div
+                                                        style={{
+                                                            fontSize: "11px",
+                                                            fontWeight: "600",
+                                                            color: "#64748b",
+                                                            marginBottom: "5px",
+                                                        }}
+                                                    >
+                                                        {label}
+                                                    </div>
+
+                                                    <div
+                                                        style={{
+                                                            fontSize:
+                                                                key === "final_salary"
+                                                                    ? "clamp(18px, 1.6vw, 26px)"
+                                                                    : "clamp(15px, 1.3vw, 22px)",
+                                                            fontWeight: "800",
+                                                            lineHeight: "1.3",
+                                                            overflowWrap: "anywhere",
+                                                            color:
+                                                                key === "final_salary" ||
+                                                                    key === "total_additions"
+                                                                    ? "#15803d"
+                                                                    : key === "total_deductions" ||
+                                                                        key === "absent"
+                                                                        ? "#dc2626"
+                                                                        : "#1e40af",
+                                                        }}
+                                                    >
+                                                        {formatValue(
+                                                            salary[key],
+                                                            money
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </Col>
+                                        )
+                                    )}
+
+                                </Row>
+                            </div>
+                        ))
+                    )}
+
+                </CardBody>
+            </Card>
+        );
+    }
+
+    // =====================================================
+    // EXISTING SALARY CARD FOR OTHER STAFF
+    // =====================================================
+
+    return (
+        <Card
+            className="border-0 shadow-sm h-100"
+            onClick={() => navigate("/my/monthly/salary/")}
+            style={{
+                borderRadius: "18px",
+                background:
+                    "linear-gradient(135deg, #56b0ff, #2873f7)",
+                color: "#ffffff",
+                cursor: "pointer",
+            }}
+        >
+            <CardBody
+                style={{
+                    padding: "14px",
+                    minWidth: 0,
+                }}
+            >
+                {/* HEADER */}
+                <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+
+                    <h5
+                        className="fw-bold mb-0"
+                        style={{
+                            color: "#ffffff",
+                            fontSize: "18px",
+                        }}
+                    >
+                        My Salary
+                    </h5>
+
+                    {/* MONTH NAVIGATION */}
+                    <div className="d-flex align-items-center gap-1">
+
+                        <button
+                            type="button"
+                            className="btn btn-sm btn-light"
+                            aria-label="Previous salary month"
+                            disabled={year === 1900 && month === 1}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                moveMonth(-1);
+                            }}
+                        >
+                            ‹
+                        </button>
+
+                        <span
+                            className="fw-semibold text-center"
+                            style={{
+                                fontSize: "12px",
+                                minWidth: "74px",
+                                color: "#ffffff",
+                            }}
+                        >
+                            {period.toLocaleDateString("en-IN", {
+                                month: "short",
+                                year: "numeric",
+                            })}
+                        </span>
+
+                        <button
+                            type="button"
+                            className="btn btn-sm btn-light"
+                            aria-label="Next salary month"
+                            disabled={isCurrentMonth}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                moveMonth(1);
+                            }}
+                        >
+                            ›
+                        </button>
+
+                    </div>
+                </div>
+
+                <p
+                    className="mb-2"
+                    style={{
+                        fontSize: "11px",
+                        color: "#ffffff",
+                    }}
+                >
+                    Monthly Salary Summary
+                </p>
+
+                {/* SALARY CONTAINER */}
+                <div
+                    style={{
+                        background: "#ffffff",
+                        color: "#334155",
+                        borderRadius: "14px",
+                        padding: "12px",
+                    }}
+                >
+                    {/* LOADING STATE */}
+                    {loading ? (
+                        <div className="text-center py-3">
+
+                            <div
+                                className="spinner-border spinner-border-sm text-primary mb-2"
+                                role="status"
+                            />
+
+                            <div className="small text-muted">
+                                Loading salary...
+                            </div>
+
+                        </div>
+
+                    ) : error ? (
+
+                        /* ERROR STATE */
+                        <div className="text-center py-2">
+
+                            <div className="text-danger small mb-2">
+                                {error}
+                            </div>
+
+                            <Button
+                                size="sm"
+                                color="primary"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRefresh((prev) => prev + 1);
+                                }}
+                            >
+                                Try Again
+                            </Button>
+
+                        </div>
+
+                    ) : records.length === 0 ? (
+
+                        /* EMPTY STATE */
+                        <div className="text-center py-3 small text-muted">
+                            No salary record available for this month.
+                        </div>
+
+                    ) : (
+
+                        /* SALARY RECORDS */
+                        records.map((salary, index) => (
+                            <div
+                                key={salary.id ?? index}
+                                className={
+                                    index
+                                        ? "mt-3 pt-3 border-top"
+                                        : ""
+                                }
+                            >
+                                {records.length > 1 && (
+                                    <div className="small text-muted mb-2">
+                                        Salary Record {index + 1}
+                                    </div>
+                                )}
+
+                                {/* FINAL SALARY */}
+                                <div
+                                    className="text-center mb-2"
+                                    style={{
+                                        background: "#eff6ff",
+                                        borderRadius: "10px",
+                                        padding: "12px",
+                                    }}
+                                >
+                                    <div
+                                        style={{
+                                            fontSize: "12px",
+                                            fontWeight: "600",
+                                            color: "#64748b",
+                                            marginBottom: "4px",
+                                        }}
+                                    >
+                                        Final Salary
+                                    </div>
+
+                                    <div
+                                        style={{
+                                            fontSize: "26px",
+                                            fontWeight: "800",
+                                            color: "#1e40af",
+                                            overflowWrap: "anywhere",
+                                            lineHeight: "1.3",
+                                        }}
+                                    >
+                                        {formatValue(
+                                            salary.final_salary
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* SALARY BREAKDOWN */}
+                                {fields.map(
+                                    ([label, key, money = true]) => (
+                                        <div
+                                            key={key}
+                                            className="d-flex justify-content-between align-items-center gap-2"
+                                            style={{
+                                                fontSize: "12px",
+                                                padding: "6px 2px",
+                                                borderBottom:
+                                                    "1px solid #f1f5f9",
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    color: "#64748b",
+                                                    fontWeight: "500",
+                                                }}
+                                            >
+                                                {label}
+                                            </span>
+
+                                            <strong
+                                                className="text-end"
+                                                style={{
+                                                    color:
+                                                        key === "total_deductions" ||
+                                                            key === "absent"
+                                                            ? "#dc2626"
+                                                            : key === "bonus" ||
+                                                                key === "incentives" ||
+                                                                key === "total_additions" ||
+                                                                key === "present"
+                                                                ? "#16a34a"
+                                                                : "#334155",
+                                                    overflowWrap: "anywhere",
+                                                    minWidth: 0,
+                                                    fontWeight: "700",
+                                                }}
+                                            >
+                                                {formatValue(
+                                                    salary[key],
+                                                    money
+                                                )}
+                                            </strong>
+                                        </div>
+                                    )
+                                )}
+                            </div>
+                        ))
+                    )}
+                </div>
+            </CardBody>
+        </Card>
+    );
+};
+
 
 const MyGRVCard = ({ token }) => {
     const formatDate = (date) => {
@@ -2279,12 +3048,27 @@ const ChartSection = () => {
                     Accounts and COO it is placed in the same grid as the
                     Company Reports and Finance cards below. */}
                 <Row className="g-3 mb-3">
-                    {!(role === "ADMIN" || role === "Accounts / Accounting" || role === "COO" || role === "CEO" || role === "CSO") && (
-                        <Col xs={12} sm={6} md={6} lg={4} xl={3}>
-                            <AttendanceCalendar token={token} />
-                        </Col>
-                    )}
+                    {!(role === "ADMIN" ||
+                        role === "Accounts / Accounting" ||
+                        role === "COO" ||
+                        role === "CEO" ||
+                        role === "CSO") && (
+                            <Col xs={12} sm={6} md={6} lg={4} xl={3}>
+                                <AttendanceCalendar token={token} />
+                            </Col>
+                        )}
 
+                    {/* MY MONTHLY SALARY */}
+                    {role && !(role === "ADMIN" ||
+                        role === "Accounts / Accounting" ||
+                        role === "Warehouse Admin" ||
+                        role === "COO" ||
+                        role === "CEO" ||
+                        role === "CSO") && (
+                            <Col xs={12} sm={6} md={6} lg={4} xl={3}>
+                                <MySalaryCard token={token} />
+                            </Col>
+                        )}
 
                     {(role === "BDM" || role === "BDO") && (
                         <Col xs={12} sm={6} md={6} lg={3} xl={3}>
@@ -3258,1717 +4042,1733 @@ const ChartSection = () => {
                 {/* ADMIN & Accounts / Accounting dashboard */}
 
                 {(role === "ADMIN" || role === "Accounts / Accounting" || role === "COO" || role === "CEO") && (
-                    <Row className="g-3 mb-2">
 
-                        {/* Calendar shares the same responsive row and gutters
-                            as the other dashboard cards. */}
-                        <Col xs={12} sm={6} md={6} lg={3} xl={3}>
-                            <AttendanceCalendar token={token} />
-                        </Col>
-
-                        {/* One column containing two vertically stacked company cards */}
-                        <Col xs={12} sm={6} md={6} lg={3} xl={3}>
-                            <div className="d-flex flex-column gap-3 h-100">
-                                {companies.map((company) => (
-
-                                    <Card
-                                        key={company.id}
-                                        onClick={() =>
-                                            navigate(
-                                                `/finance/company-report/${company.id}`,
-                                                {
-                                                    state: {
-                                                        companyName: company.name
-                                                    }
-                                                }
-                                            )
-                                        }
-
-                                        className="flex-fill border-0 shadow-sm"
-
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f8fbff",
-                                            borderLeft: "5px solid #3b82f6"
-                                        }}
-                                    >
-
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Company Reports
-                                            </p>
-
-                                            <h5
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#1e3a8a",
-                                                    fontSize: "17px",
-                                                    lineHeight: "1.5"
-                                                }}
-                                            >
-                                                {company.name}
-                                            </h5>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#dbeafe",
-                                                    color: "#1d4ed8",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                View Finance Report →
-                                            </span>
-
-                                        </CardBody>
-
-                                    </Card>
-
-                                ))}
-                            </div>
-                        </Col>
-
-                        {/* ================= FINANCE CARD ================= */}
-
-                        <Col xs={12} sm={12} md={12} lg={6} xl={6}>
-
-                            <Card
-                                className="h-100 border-0 shadow-sm"
-                                style={{
-                                    borderRadius: "20px",
-                                    minHeight: "210px",
-                                    background:
-                                        "linear-gradient(135deg, #56AFFF 0%, #2C74FF 100%)",
-                                    color: "#ffffff",
-                                    boxShadow: "0 6px 15px rgba(44,116,255,0.25)",
-                                }}
-                            >
-
-                                <CardBody className="p-3 d-flex flex-column">
-
-                                    {/* HEADER */}
-
-                                    <div className="d-flex justify-content-between align-items-center mb-2">
-
-                                        <h5
-                                            className="mb-0 fw-bold"
-                                            style={{
-                                                color: "#ffffff",
-                                                fontSize: "16px",
-                                            }}
-                                        >
-                                            Finance
-                                        </h5>
-
-                                        <div
-                                            style={{
-                                                width: "35px",
-                                                height: "35px",
-                                                borderRadius: "11px",
-                                                background: "rgba(255,255,255,0.15)",
-                                                display: "flex",
-                                                alignItems: "center",
-                                                justifyContent: "center",
-                                                fontSize: "19px",
-                                            }}
-                                        >
-                                            ₹
-                                        </div>
-
-                                    </div>
-
-                                    {/* LOADING */}
-
-                                    {isFinanceLoading && !beposoftSummary?.bank_summary ? (
-
-                                        <div className="text-center py-4">
-
-                                            <div
-                                                className="spinner-border spinner-border-sm text-white"
-                                                role="status"
-                                            />
-
-                                            <p className="mt-2 mb-0 text-white">
-                                                Loading finance...
-                                            </p>
-
-                                        </div>
-
-                                    ) : financeError && !beposoftSummary?.bank_summary ? (
-
-                                        <div className="text-center py-4 text-white">
-                                            Unable to load finance
-                                        </div>
-
-                                    ) : (
-
-                                        <>
-
-                                            {/* Closing balance hero */}
-                                            <div style={{
-                                                background: "rgba(255,255,255,0.18)",
-                                                border: "1px solid rgba(255,255,255,0.22)",
-                                                borderRadius: 14,
-                                                padding: "15px 18px",
-                                                marginBottom: 14,
-                                            }}>
-                                                <div className="d-flex justify-content-between align-items-center flex-wrap" style={{ gap: 8 }}>
-                                                    <div>
-                                                        <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.92 }}>Today's Closing Balance (TCB)</div>
-                                                        <div style={{ fontSize: "clamp(22px, 2.2vw, 30px)", fontWeight: 800, lineHeight: 1.3, color: "#fff" }}>
-                                                            {formatFinanceAmount(todayClosingBalance)}
-                                                        </div>
-                                                    </div>
-                                                    <span style={{ fontSize: 11, background: "rgba(255,255,255,0.2)", padding: "6px 10px", borderRadius: 999 }}>Current balance</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Separate today and monthly numbers for easier scanning */}
-                                            <Row className="g-3 flex-grow-1">
-                                                {[
-                                                    {
-                                                        title: "Today",
-                                                        items: [
-                                                            ["TCT", "Total Credit", todayCredit],
-                                                            ["TDT", "Total Debit", todayDebit],
-                                                            ["DAC", "Amount Change", todayAmountChange],
-                                                        ],
-                                                    },
-                                                    {
-                                                        title: "This Month",
-                                                        items: [
-                                                            ["MCT", "Monthly Credit", monthCredit],
-                                                            ["MDT", "Monthly Debit", monthDebit],
-                                                            ["MAC", "Amount Change", monthAmountChange],
-                                                        ],
-                                                    },
-                                                ].map(group => (
-                                                    <Col xs={12} sm={6} key={group.title}>
-                                                        <div className="h-100" style={{
-                                                            background: "rgba(14,55,139,0.13)",
-                                                            border: "1px solid rgba(255,255,255,0.2)",
-                                                            borderRadius: 14,
-                                                            padding: "12px",
-                                                        }}>
-                                                            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, opacity: 0.98 }}>
-                                                                {group.title}
-                                                            </div>
-                                                            <div className="d-flex flex-column" style={{ gap: 8 }}>
-                                                                {group.items.map(([code, label, value]) => (
-                                                                    <div key={code} className="d-flex align-items-center justify-content-between" style={{
-                                                                        gap: 10,
-                                                                        padding: "8px 10px",
-                                                                        background: "rgba(255,255,255,0.11)",
-                                                                        borderRadius: 10,
-                                                                    }}>
-                                                                        <div style={{ minWidth: 0 }}>
-                                                                            <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.75 }}>{code}</div>
-                                                                            <div style={{ fontSize: 11, opacity: 0.95 }}>{label}</div>
-                                                                        </div>
-                                                                        <span style={{ fontSize: 13, fontWeight: 800, textAlign: "right", whiteSpace: "nowrap" }}>
-                                                                            {formatFinanceAmount(value)}
-                                                                        </span>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        </div>
-                                                    </Col>
-                                                ))}
-                                            </Row>
-
-                                        </>
-
-                                    )}
-
-                                </CardBody>
-
-                            </Card>
-
-                        </Col>
-
-                        {/* ================= END FINANCE CARD ================= */}
-
-                        {["ADMIN", "COO", "CEO", "Accounts / Accounting"].includes(role) && (
-
-                            <Row className="g-3 mb-3">
-
-                                {/* ================= SALES CARD ================= */}
-
-                                <Col xs={12} sm={6} lg={4}>
-                                    <Card
-                                        className="border-0 shadow-sm h-100"
-                                        onClick={() => navigate("/dashboard/family-date-summary")}
-                                        style={{
-                                            borderRadius: "16px",
-                                            background:
-                                                "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
-                                            color: "#fff",
-                                            cursor: "pointer",
-                                        }}
-                                    >
-                                        <CardBody style={{ padding: "14px" }}>
-
-                                            <div className="d-flex justify-content-between align-items-center mb-2">
-                                                <div>
-                                                    <h5 className="fw-bold mb-0"
-                                                        style={{ color: "#fff", fontSize: "16px" }}>
-                                                        Sales
-                                                    </h5>
-                                                    <small style={{ fontSize: "10px", opacity: 0.9 }}>
-                                                        Monthly Sales Summary
-                                                    </small>
-                                                </div>
-                                                <FaChartLine size={21} color="#fff" />
-                                            </div>
-
-                                            <div style={{
-                                                background: "#fff",
-                                                borderRadius: "10px",
-                                                padding: "9px 12px",
-                                                marginBottom: "9px",
-                                            }}>
-                                                <div style={{
-                                                    fontSize: "10px",
-                                                    color: "#64748b",
-                                                    fontWeight: 600,
-                                                }}>
-                                                    Monthly Total Amount
-                                                </div>
-                                                <div style={{
-                                                    fontSize: "23px",
-                                                    fontWeight: 800,
-                                                    color: "#15803d",
-                                                }}>
-                                                    {salesLoading ? "..." : formatSummaryAmount(
-                                                        salesSummary.month_total_amount
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {salesError && (
-                                                <small className="d-block mb-2 text-white">
-                                                    {salesError}
-                                                </small>
-                                            )}
-
-                                            {(() => {
-                                                const payment = asMap(
-                                                    salesSummary.payment_status_summary
-                                                );
-                                                const today = asMap(payment.today);
-                                                const month = asMap(payment.month);
-
-                                                const todayPaid = asMap(today.paid);
-                                                const todayCod = asMap(today.COD);
-                                                const monthPaid = asMap(month.paid);
-                                                const monthCod = asMap(month.COD);
-
-                                                const rows = [
-                                                    ["Month Invoices", asNumber(salesSummary.month_count)],
-                                                    ["Today Paid", `${asNumber(todayPaid.count)} | ${formatSummaryAmount(todayPaid.total)}`],
-                                                    ["Today COD", `${asNumber(todayCod.count)} | ${formatSummaryAmount(todayCod.total)}`],
-                                                    ["Month Paid", `${asNumber(monthPaid.count)} | ${formatSummaryAmount(monthPaid.total)}`],
-                                                    ["Month COD", `${asNumber(monthCod.count)} | ${formatSummaryAmount(monthCod.total)}`],
-                                                ];
-
-                                                return (
-                                                    <div style={{
-                                                        display: "grid",
-                                                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                                                        gap: "6px",
-                                                    }}>
-                                                        {rows.map(([label, value]) => (
-                                                            <div key={label} style={{
-                                                                background: "rgba(255,255,255,0.15)",
-                                                                border: "1px solid rgba(255,255,255,0.2)",
-                                                                borderRadius: "8px",
-                                                                padding: "7px 9px",
-                                                                minWidth: 0,
-                                                            }}>
-                                                                <div style={{
-                                                                    fontSize: "10px",
-                                                                    opacity: 0.9,
-                                                                    marginBottom: "2px",
-                                                                }}>
-                                                                    {label}
-                                                                </div>
-                                                                <div style={{
-                                                                    fontSize: "12px",
-                                                                    fontWeight: 800,
-                                                                    overflowWrap: "anywhere",
-                                                                }}>
-                                                                    {salesLoading ? "..." : value}
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                );
-                                            })()}
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* ================= LOGISTICS CARD ================= */}
-
-                                <Col xs={12} sm={6} lg={4}>
-                                    <Card
-                                        className="border-0 shadow-sm h-100"
-                                        onClick={() => navigate("/dashboard/daily-goods-movement")}
-                                        style={{
-                                            borderRadius: "16px",
-                                            background:
-                                                "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
-                                            color: "#fff",
-                                            cursor: "pointer",
-                                        }}
-                                    >
-                                        <CardBody style={{ padding: "14px" }}>
-
-                                            <div className="d-flex justify-content-between align-items-center mb-2">
-                                                <div>
-                                                    <h5 className="fw-bold mb-0"
-                                                        style={{ color: "#fff", fontSize: "16px" }}>
-                                                        Logistics (DGM)
-                                                    </h5>
-                                                    <small style={{ fontSize: "10px", opacity: 0.9 }}>
-                                                        Daily Goods Movement
-                                                    </small>
-                                                </div>
-                                                <FaChartLine size={21} color="#fff" />
-                                            </div>
-
-                                            <div style={{
-                                                background: "#fff",
-                                                borderRadius: "10px",
-                                                padding: "9px 12px",
-                                                marginBottom: "9px",
-                                            }}>
-                                                <div style={{
-                                                    fontSize: "10px",
-                                                    color: "#64748b",
-                                                    fontWeight: 600,
-                                                }}>
-                                                    Monthly Total Order Amount
-                                                </div>
-                                                <div style={{
-                                                    fontSize: "23px",
-                                                    fontWeight: 800,
-                                                    color: "#15803d",
-                                                }}>
-                                                    {dgmLoading ? "..." : formatSummaryAmount(
-                                                        dgmMonthSummary.total_order_amount
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {dgmError && (
-                                                <small className="d-block mb-2 text-white">
-                                                    {dgmError}
-                                                </small>
-                                            )}
-
-                                            {(() => {
-                                                const rows = [
-                                                    ["Today Invoices", asNumber(dgmTodaySummary.total_orders)],
-                                                    ["Today Amount", formatSummaryAmount(dgmTodaySummary.total_order_amount)],
-                                                    ["Today Weight", `${asNumber(dgmTodaySummary.total_weight_field_kg ?? dgmTodaySummary.total_weight_field).toFixed(3)} kg`],
-                                                    ["Month Invoices", asNumber(dgmMonthSummary.total_orders)],
-                                                    ["Month Amount", formatSummaryAmount(dgmMonthSummary.total_order_amount)],
-                                                    ["Month Weight", `${asNumber(dgmMonthSummary.total_weight_field_kg ?? dgmMonthSummary.total_weight_field).toFixed(3)} kg`],
-                                                    ["PO Amount", formatSummaryAmount(dgmMonthSummary.total_parcel_amount)],
-                                                    ["Average", `₹${asNumber(dgmMonthSummary.average).toFixed(2)}/kg`],
-                                                ];
-
-                                                return (
-                                                    <div style={{
-                                                        display: "grid",
-                                                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                                                        gap: "6px",
-                                                    }}>
-                                                        {rows.map(([label, value]) => (
-                                                            <div key={label} style={{
-                                                                background: "rgba(255,255,255,0.15)",
-                                                                border: "1px solid rgba(255,255,255,0.2)",
-                                                                borderRadius: "8px",
-                                                                padding: "7px 9px",
-                                                                minWidth: 0,
-                                                            }}>
-                                                                <div style={{
-                                                                    fontSize: "10px",
-                                                                    opacity: 0.9,
-                                                                    marginBottom: "2px",
-                                                                }}>
-                                                                    {label}
-                                                                </div>
-                                                                <div style={{
-                                                                    fontSize: "12px",
-                                                                    fontWeight: 800,
-                                                                    overflowWrap: "anywhere",
-                                                                }}>
-                                                                    {dgmLoading ? "..." : value}
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                );
-                                            })()}
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                <Col xs={12} sm={12} lg={4}>
-                                    <div className="d-flex flex-column h-100" style={{ gap: "14px" }}>
-
-                                        {/* PURCHASE CARD */}
-                                        <Card
-                                            className="border-0 shadow-sm"
-                                            style={{
-                                                borderRadius: "16px",
-                                                background: "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
-                                                color: "#fff",
-                                            }}
-                                        >
-                                            <CardBody style={{ padding: "16px" }}>
-                                                <div className="d-flex justify-content-between align-items-center mb-3">
-                                                    <div>
-                                                        <h5 className="fw-bold mb-1" style={{
-                                                            color: "#fff", fontSize: "17px"
-                                                        }}>
-                                                            Purchase
-                                                        </h5>
-                                                        <div style={{ fontSize: "11px", opacity: 0.9 }}>
-                                                            Purchase Order Management
-                                                        </div>
-                                                    </div>
-                                                    <div style={{
-                                                        width: "38px",
-                                                        height: "38px",
-                                                        borderRadius: "11px",
-                                                        background: "rgba(255,255,255,0.12)",
-                                                        border: "1px solid rgba(255,255,255,0.25)",
-                                                        display: "flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                    }}>
-                                                        <i
-                                                            className="ri-shopping-cart-2-line"
-                                                            style={{ fontSize: "20px", color: "#fff" }}
-                                                        />
-                                                    </div>
-                                                </div>
-
-                                                <Row className="g-2">
-                                                    {[
-                                                        ["PO - Local", "/lpo/all"],
-                                                        ["PO - Internal", "/product/list/"],
-                                                    ].map(([label, path]) => (
-                                                        <Col xs={6} key={label}>
-                                                            <div
-                                                                role="button"
-                                                                tabIndex={0}
-                                                                onClick={() => navigate(path)}
-                                                                onKeyDown={e => {
-                                                                    if (e.key === "Enter" || e.key === " ") {
-                                                                        e.preventDefault();
-                                                                        navigate(path);
-                                                                    }
-                                                                }}
-                                                                style={{
-                                                                    background: "rgba(255,255,255,0.14)",
-                                                                    border: "1px solid rgba(255,255,255,0.3)",
-                                                                    borderRadius: "11px",
-                                                                    padding: "15px 8px",
-                                                                    textAlign: "center",
-                                                                    fontSize: "14px",
-                                                                    fontWeight: 800,
-                                                                    cursor: "pointer",
-                                                                }}
-                                                            >
-                                                                {label}
-                                                            </div>
-                                                        </Col>
-                                                    ))}
-                                                </Row>
-                                            </CardBody>
-                                        </Card>
-
-                                        {/* GST CARD */}
-
-                                        {/* ================= GST CARD ================= */}
-
-                                        <Card
-                                            className="border-0 shadow-sm"
-                                            style={{
-                                                borderRadius: "16px",
-                                                background: "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
-                                                color: "#ffffff",
-                                                overflow: "hidden",
-                                            }}
-                                        >
-                                            <CardBody
-                                                className="d-flex flex-column"
-                                                style={{
-                                                    padding: "16px",
-                                                    gap: "12px",
-                                                }}
-                                            >
-                                                {/* ================= GST HEADER ================= */}
-
-                                                <div className="d-flex justify-content-between align-items-center">
-                                                    <div>
-                                                        <h5
-                                                            className="fw-bold mb-1"
-                                                            style={{
-                                                                color: "#ffffff",
-                                                                fontSize: "17px",
-                                                            }}
-                                                        >
-                                                            GST
-                                                        </h5>
-
-                                                        <div
-                                                            style={{
-                                                                fontSize: "11px",
-                                                                color: "#ffffff",
-                                                                opacity: 0.9,
-                                                            }}
-                                                        >
-                                                            Company Wise GST Summary
-                                                        </div>
-                                                    </div>
-
-                                                    {/* REFRESH BUTTON */}
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={gstRefresh}
-                                                        disabled={gstLoading}
-                                                        aria-label="Refresh GST"
-                                                        style={{
-                                                            width: "36px",
-                                                            height: "36px",
-                                                            flexShrink: 0,
-                                                            borderRadius: "10px",
-                                                            border: "1px solid rgba(255,255,255,0.3)",
-                                                            background: "rgba(255,255,255,0.14)",
-                                                            color: "#ffffff",
-                                                            cursor: gstLoading ? "wait" : "pointer",
-                                                            display: "flex",
-                                                            alignItems: "center",
-                                                            justifyContent: "center",
-                                                        }}
-                                                    >
-                                                        <i
-                                                            className="ri-refresh-line"
-                                                            style={{
-                                                                fontSize: "18px",
-                                                                color: "#ffffff",
-                                                            }}
-                                                        />
-                                                    </button>
-                                                </div>
-
-                                                {/* ================= PERIOD FILTER ================= */}
-
-                                                <div
-                                                    style={{
-                                                        display: "grid",
-                                                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                                                        gap: "7px",
-                                                        width: "100%",
-                                                    }}
-                                                >
-                                                    {[
-                                                        ["Today", "today"],
-                                                        ["This Month", "month"],
-                                                    ].map(([label, value]) => (
-                                                        <button
-                                                            key={value}
-                                                            type="button"
-                                                            onClick={() => setGstPeriod(value)}
-                                                            style={{
-                                                                border: "none",
-                                                                padding: "9px",
-                                                                borderRadius: "9px",
-                                                                fontSize: "12px",
-                                                                fontWeight: 800,
-                                                                cursor: "pointer",
-                                                                background:
-                                                                    gstPeriod === value
-                                                                        ? "#ffffff"
-                                                                        : "rgba(255,255,255,0.15)",
-                                                                color:
-                                                                    gstPeriod === value
-                                                                        ? "#2878f7"
-                                                                        : "#ffffff",
-                                                            }}
-                                                        >
-                                                            {label}
-                                                        </button>
-                                                    ))}
-                                                </div>
-
-                                                {/* ================= GST CONTENT ================= */}
-
-                                                {gstLoading ? (
-                                                    <div className="text-center py-4">
-                                                        <div
-                                                            className="spinner-border spinner-border-sm text-white"
-                                                            role="status"
-                                                        />
-
-                                                        <div
-                                                            className="mt-2"
-                                                            style={{ fontSize: "12px" }}
-                                                        >
-                                                            Loading GST...
-                                                        </div>
-                                                    </div>
-                                                ) : gstError ? (
-                                                    <div className="text-center py-3">
-                                                        <div
-                                                            style={{
-                                                                fontSize: "12px",
-                                                                color: "#ffffff",
-                                                                overflowWrap: "anywhere",
-                                                            }}
-                                                        >
-                                                            {gstError}
-                                                        </div>
-
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-sm btn-light mt-2"
-                                                            onClick={gstRefresh}
-                                                        >
-                                                            Retry
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <div
-                                                        className="d-flex flex-column"
-                                                        style={{
-                                                            gap: "10px",
-                                                            width: "100%",
-                                                        }}
-                                                    >
-                                                        {gstCompanyKeys.length === 0 ? (
-                                                            <div
-                                                                style={{
-                                                                    textAlign: "center",
-                                                                    padding: "15px",
-                                                                    fontSize: "12px",
-                                                                    color: "#ffffff",
-                                                                }}
-                                                            >
-                                                                No company data
-                                                            </div>
-                                                        ) : (
-                                                            gstCompanyKeys.map((companyId) => {
-                                                                const totals = gstSelectedData[companyId] || {};
-
-                                                                const amountRows = [
-                                                                    {
-                                                                        label: "Total Order Amount",
-                                                                        value: totals.net,
-                                                                    },
-                                                                    {
-                                                                        label: "Total GST",
-                                                                        value: totals.gst,
-                                                                    },
-                                                                    {
-                                                                        label: "Total Amount Without Tax",
-                                                                        value: totals.withoutTax,
-                                                                    },
-                                                                ];
-
-
-                                                                return (
-                                                                    <div
-                                                                        key={companyId}
-                                                                        role="button"
-                                                                        tabIndex={0}
-                                                                        aria-label={`Open GST report for ${gstCompanyNames[companyId]}`}
-                                                                        onClick={() => {
-                                                                            const now = new Date();
-
-                                                                            const formatDate = (date) => {
-                                                                                const year = date.getFullYear();
-                                                                                const month = String(
-                                                                                    date.getMonth() + 1
-                                                                                ).padStart(2, "0");
-                                                                                const day = String(
-                                                                                    date.getDate()
-                                                                                ).padStart(2, "0");
-
-                                                                                return `${year}-${month}-${day}`;
-                                                                            };
-
-                                                                            const today = formatDate(now);
-
-                                                                            const startDate =
-                                                                                gstPeriod === "month"
-                                                                                    ? formatDate(
-                                                                                        new Date(
-                                                                                            now.getFullYear(),
-                                                                                            now.getMonth(),
-                                                                                            1
-                                                                                        )
-                                                                                    )
-                                                                                    : today;
-
-                                                                            navigate(
-                                                                                `/company-gst-report/${encodeURIComponent(companyId)}`,
-                                                                                {
-                                                                                    state: {
-                                                                                        companyName:
-                                                                                            gstCompanyNames[companyId],
-                                                                                        startDate: startDate,
-                                                                                        endDate: today,
-                                                                                    },
-                                                                                }
-                                                                            );
-                                                                        }}
-                                                                        onKeyDown={(event) => {
-                                                                            if (
-                                                                                event.key === "Enter" ||
-                                                                                event.key === " "
-                                                                            ) {
-                                                                                event.preventDefault();
-                                                                                event.currentTarget.click();
-                                                                            }
-                                                                        }}
-                                                                        style={{
-                                                                            cursor: "pointer",
-                                                                            background: "rgba(15,65,150,0.16)",
-                                                                            border:
-                                                                                "1px solid rgba(255,255,255,0.25)",
-                                                                            borderRadius: "11px",
-                                                                            padding: "10px",
-                                                                            minWidth: 0,
-                                                                            display: "flex",
-                                                                            flexDirection: "column",
-                                                                            gap: "10px",
-                                                                        }}
-                                                                    >
-
-                                                                        {/* COMPANY NAME */}
-
-                                                                        <div
-                                                                            style={{
-                                                                                fontSize: "12px",
-                                                                                fontWeight: 800,
-                                                                                color: "#ffffff",
-                                                                                lineHeight: "1.4",
-                                                                                overflowWrap: "anywhere",
-                                                                            }}
-                                                                        >
-                                                                            {gstCompanyNames[companyId]}
-                                                                        </div>
-
-                                                                        {/* COMPANY GST VALUES - COLUMN WISE */}
-
-                                                                        <div
-                                                                            style={{
-                                                                                display: "grid",
-                                                                                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                                                                                gap: "8px",
-                                                                                width: "100%",
-                                                                            }}
-                                                                        >
-                                                                            {amountRows.map((item) => (
-                                                                                <div
-                                                                                    key={item.label}
-                                                                                    style={{
-                                                                                        background: "rgba(255,255,255,0.12)",
-                                                                                        border: "1px solid rgba(255,255,255,0.15)",
-                                                                                        borderRadius: "8px",
-                                                                                        padding: "8px",
-                                                                                        minWidth: 0,
-                                                                                    }}
-                                                                                >
-                                                                                    <div
-                                                                                        style={{
-                                                                                            fontSize: "10px",
-                                                                                            color: "#ffffff",
-                                                                                            opacity: 0.9,
-                                                                                            marginBottom: "4px",
-                                                                                            lineHeight: "1.3",
-                                                                                            overflowWrap: "anywhere",
-                                                                                        }}
-                                                                                    >
-                                                                                        {item.label}
-                                                                                    </div>
-
-                                                                                    <div
-                                                                                        style={{
-                                                                                            fontSize: "13px",
-                                                                                            fontWeight: 800,
-                                                                                            color: "#ffffff",
-                                                                                            lineHeight: "1.4",
-                                                                                            overflowWrap: "anywhere",
-                                                                                        }}
-                                                                                    >
-                                                                                        {gstFormatAmount(item.value)}
-                                                                                    </div>
-                                                                                </div>
-                                                                            ))}
-                                                                        </div>
-                                                                    </div>
-                                                                );
-                                                            })
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </CardBody>
-                                        </Card>
-
-                                    </div>
+                    <>
+
+                        {/* FULL WIDTH MY SALARY CARD - ADMIN & CEO */}
+                        {(role === "ADMIN" || role === "Accounts / Accounting") && (
+                            <Row className="mb-3">
+                                <Col xs={12}>
+                                    <MySalaryCard
+                                        token={token}
+                                        fullWidth={true}
+                                    />
                                 </Col>
                             </Row>
                         )}
 
-                        {/* SALES & LOGISTICS - ADMIN / COO  / ACCOUNTS   */}
-                        {role !== "CEO" && (
-                            <>
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/dashboard/todaysbill-details")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f8fbff",
-                                            borderLeft: "5px solid #3b82f6"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
+                        <Row className="mb-3">
 
-                                            <p
-                                                className="fw-semibold mb-2"
+                            {/* Calendar shares the same responsive row and gutters
+                            as the other dashboard cards. */}
+                            <Col xs={12} sm={6} md={6} lg={3} xl={3}>
+                                <AttendanceCalendar token={token} />
+                            </Col>
+
+                            {/* One column containing two vertically stacked company cards */}
+                            <Col xs={12} sm={6} md={6} lg={3} xl={3}>
+                                <div className="d-flex flex-column gap-3 h-100">
+                                    {companies.map((company) => (
+
+                                        <Card
+                                            key={company.id}
+                                            onClick={() =>
+                                                navigate(
+                                                    `/finance/company-report/${company.id}`,
+                                                    {
+                                                        state: {
+                                                            companyName: company.name
+                                                        }
+                                                    }
+                                                )
+                                            }
+
+                                            className="flex-fill border-0 shadow-sm"
+
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f8fbff",
+                                                borderLeft: "5px solid #3b82f6"
+                                            }}
+                                        >
+
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Company Reports
+                                                </p>
+
+                                                <h5
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#1e3a8a",
+                                                        fontSize: "17px",
+                                                        lineHeight: "1.5"
+                                                    }}
+                                                >
+                                                    {company.name}
+                                                </h5>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#dbeafe",
+                                                        color: "#1d4ed8",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    View Finance Report →
+                                                </span>
+
+                                            </CardBody>
+
+                                        </Card>
+
+                                    ))}
+                                </div>
+                            </Col>
+
+                            {/* ================= FINANCE CARD ================= */}
+
+                            <Col xs={12} sm={12} md={12} lg={6} xl={6}>
+
+                                <Card
+                                    className="h-100 border-0 shadow-sm"
+                                    style={{
+                                        borderRadius: "20px",
+                                        minHeight: "210px",
+                                        background:
+                                            "linear-gradient(135deg, #56AFFF 0%, #2C74FF 100%)",
+                                        color: "#ffffff",
+                                        boxShadow: "0 6px 15px rgba(44,116,255,0.25)",
+                                    }}
+                                >
+
+                                    <CardBody className="p-3 d-flex flex-column">
+
+                                        {/* HEADER */}
+
+                                        <div className="d-flex justify-content-between align-items-center mb-2">
+
+                                            <h5
+                                                className="mb-0 fw-bold"
                                                 style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
+                                                    color: "#ffffff",
+                                                    fontSize: "16px",
                                                 }}
                                             >
-                                                Today's Bill
-                                            </p>
+                                                Finance
+                                            </h5>
 
-                                            <h2
-                                                className="fw-bold mb-3"
+                                            <div
                                                 style={{
-                                                    color: "#1e3a8a",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {allTodayOrdersCount}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
+                                                    width: "35px",
+                                                    height: "35px",
+                                                    borderRadius: "11px",
+                                                    background: "rgba(255,255,255,0.15)",
+                                                    display: "flex",
                                                     alignItems: "center",
-                                                    backgroundColor: "#dbeafe",
-                                                    color: "#1d4ed8",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
+                                                    justifyContent: "center",
+                                                    fontSize: "19px",
                                                 }}
                                             >
-                                                Today's Orders
-                                            </span>
+                                                ₹
+                                            </div>
 
-                                        </CardBody>
-                                    </Card>
-                                </Col>
+                                        </div>
 
-                                {/* WAITING FOR APPROVAL */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/invoicecreated")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f8fbff",
-                                            borderLeft: "5px solid #3b82f6"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
+                                        {/* LOADING */}
 
-                                            <p
-                                                className="fw-semibold mb-2"
+                                        {isFinanceLoading && !beposoftSummary?.bank_summary ? (
+
+                                            <div className="text-center py-4">
+
+                                                <div
+                                                    className="spinner-border spinner-border-sm text-white"
+                                                    role="status"
+                                                />
+
+                                                <p className="mt-2 mb-0 text-white">
+                                                    Loading finance...
+                                                </p>
+
+                                            </div>
+
+                                        ) : financeError && !beposoftSummary?.bank_summary ? (
+
+                                            <div className="text-center py-4 text-white">
+                                                Unable to load finance
+                                            </div>
+
+                                        ) : (
+
+                                            <>
+
+                                                {/* Closing balance hero */}
+                                                <div style={{
+                                                    background: "rgba(255,255,255,0.18)",
+                                                    border: "1px solid rgba(255,255,255,0.22)",
+                                                    borderRadius: 14,
+                                                    padding: "15px 18px",
+                                                    marginBottom: 14,
+                                                }}>
+                                                    <div className="d-flex justify-content-between align-items-center flex-wrap" style={{ gap: 8 }}>
+                                                        <div>
+                                                            <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.92 }}>Today's Closing Balance (TCB)</div>
+                                                            <div style={{ fontSize: "clamp(22px, 2.2vw, 30px)", fontWeight: 800, lineHeight: 1.3, color: "#fff" }}>
+                                                                {formatFinanceAmount(todayClosingBalance)}
+                                                            </div>
+                                                        </div>
+                                                        <span style={{ fontSize: 11, background: "rgba(255,255,255,0.2)", padding: "6px 10px", borderRadius: 999 }}>Current balance</span>
+                                                    </div>
+                                                </div>
+
+                                                {/* Separate today and monthly numbers for easier scanning */}
+                                                <Row className="g-3 flex-grow-1">
+                                                    {[
+                                                        {
+                                                            title: "Today",
+                                                            items: [
+                                                                ["TCT", "Total Credit", todayCredit],
+                                                                ["TDT", "Total Debit", todayDebit],
+                                                                ["DAC", "Amount Change", todayAmountChange],
+                                                            ],
+                                                        },
+                                                        {
+                                                            title: "This Month",
+                                                            items: [
+                                                                ["MCT", "Monthly Credit", monthCredit],
+                                                                ["MDT", "Monthly Debit", monthDebit],
+                                                                ["MAC", "Amount Change", monthAmountChange],
+                                                            ],
+                                                        },
+                                                    ].map(group => (
+                                                        <Col xs={12} sm={6} key={group.title}>
+                                                            <div className="h-100" style={{
+                                                                background: "rgba(14,55,139,0.13)",
+                                                                border: "1px solid rgba(255,255,255,0.2)",
+                                                                borderRadius: 14,
+                                                                padding: "12px",
+                                                            }}>
+                                                                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, opacity: 0.98 }}>
+                                                                    {group.title}
+                                                                </div>
+                                                                <div className="d-flex flex-column" style={{ gap: 8 }}>
+                                                                    {group.items.map(([code, label, value]) => (
+                                                                        <div key={code} className="d-flex align-items-center justify-content-between" style={{
+                                                                            gap: 10,
+                                                                            padding: "8px 10px",
+                                                                            background: "rgba(255,255,255,0.11)",
+                                                                            borderRadius: 10,
+                                                                        }}>
+                                                                            <div style={{ minWidth: 0 }}>
+                                                                                <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.75 }}>{code}</div>
+                                                                                <div style={{ fontSize: 11, opacity: 0.95 }}>{label}</div>
+                                                                            </div>
+                                                                            <span style={{ fontSize: 13, fontWeight: 800, textAlign: "right", whiteSpace: "nowrap" }}>
+                                                                                {formatFinanceAmount(value)}
+                                                                            </span>
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        </Col>
+                                                    ))}
+                                                </Row>
+
+                                            </>
+
+                                        )}
+
+                                    </CardBody>
+
+                                </Card>
+
+                            </Col>
+
+                            {/* ================= END FINANCE CARD ================= */}
+
+                            {["ADMIN", "COO", "CEO", "Accounts / Accounting"].includes(role) && (
+
+                                <Row className="g-3 mb-3">
+
+                                    {/* ================= SALES CARD ================= */}
+
+                                    <Col xs={12} sm={6} lg={4}>
+                                        <Card
+                                            className="border-0 shadow-sm h-100"
+                                            onClick={() => navigate("/dashboard/family-date-summary")}
+                                            style={{
+                                                borderRadius: "16px",
+                                                background:
+                                                    "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
+                                                color: "#fff",
+                                                cursor: "pointer",
+                                            }}
+                                        >
+                                            <CardBody style={{ padding: "14px" }}>
+
+                                                <div className="d-flex justify-content-between align-items-center mb-2">
+                                                    <div>
+                                                        <h5 className="fw-bold mb-0"
+                                                            style={{ color: "#fff", fontSize: "16px" }}>
+                                                            Sales
+                                                        </h5>
+                                                        <small style={{ fontSize: "10px", opacity: 0.9 }}>
+                                                            Monthly Sales Summary
+                                                        </small>
+                                                    </div>
+                                                    <FaChartLine size={21} color="#fff" />
+                                                </div>
+
+                                                <div style={{
+                                                    background: "#fff",
+                                                    borderRadius: "10px",
+                                                    padding: "9px 12px",
+                                                    marginBottom: "9px",
+                                                }}>
+                                                    <div style={{
+                                                        fontSize: "10px",
+                                                        color: "#64748b",
+                                                        fontWeight: 600,
+                                                    }}>
+                                                        Monthly Total Amount
+                                                    </div>
+                                                    <div style={{
+                                                        fontSize: "23px",
+                                                        fontWeight: 800,
+                                                        color: "#15803d",
+                                                    }}>
+                                                        {salesLoading ? "..." : formatSummaryAmount(
+                                                            salesSummary.month_total_amount
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {salesError && (
+                                                    <small className="d-block mb-2 text-white">
+                                                        {salesError}
+                                                    </small>
+                                                )}
+
+                                                {(() => {
+                                                    const payment = asMap(
+                                                        salesSummary.payment_status_summary
+                                                    );
+                                                    const today = asMap(payment.today);
+                                                    const month = asMap(payment.month);
+
+                                                    const todayPaid = asMap(today.paid);
+                                                    const todayCod = asMap(today.COD);
+                                                    const monthPaid = asMap(month.paid);
+                                                    const monthCod = asMap(month.COD);
+
+                                                    const rows = [
+                                                        ["Month Invoices", asNumber(salesSummary.month_count)],
+                                                        ["Today Paid", `${asNumber(todayPaid.count)} | ${formatSummaryAmount(todayPaid.total)}`],
+                                                        ["Today COD", `${asNumber(todayCod.count)} | ${formatSummaryAmount(todayCod.total)}`],
+                                                        ["Month Paid", `${asNumber(monthPaid.count)} | ${formatSummaryAmount(monthPaid.total)}`],
+                                                        ["Month COD", `${asNumber(monthCod.count)} | ${formatSummaryAmount(monthCod.total)}`],
+                                                    ];
+
+                                                    return (
+                                                        <div style={{
+                                                            display: "grid",
+                                                            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                                                            gap: "6px",
+                                                        }}>
+                                                            {rows.map(([label, value]) => (
+                                                                <div key={label} style={{
+                                                                    background: "rgba(255,255,255,0.15)",
+                                                                    border: "1px solid rgba(255,255,255,0.2)",
+                                                                    borderRadius: "8px",
+                                                                    padding: "7px 9px",
+                                                                    minWidth: 0,
+                                                                }}>
+                                                                    <div style={{
+                                                                        fontSize: "10px",
+                                                                        opacity: 0.9,
+                                                                        marginBottom: "2px",
+                                                                    }}>
+                                                                        {label}
+                                                                    </div>
+                                                                    <div style={{
+                                                                        fontSize: "12px",
+                                                                        fontWeight: 800,
+                                                                        overflowWrap: "anywhere",
+                                                                    }}>
+                                                                        {salesLoading ? "..." : value}
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    );
+                                                })()}
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* ================= LOGISTICS CARD ================= */}
+
+                                    <Col xs={12} sm={6} lg={4}>
+                                        <Card
+                                            className="border-0 shadow-sm h-100"
+                                            onClick={() => navigate("/dashboard/daily-goods-movement")}
+                                            style={{
+                                                borderRadius: "16px",
+                                                background:
+                                                    "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
+                                                color: "#fff",
+                                                cursor: "pointer",
+                                            }}
+                                        >
+                                            <CardBody style={{ padding: "14px" }}>
+
+                                                <div className="d-flex justify-content-between align-items-center mb-2">
+                                                    <div>
+                                                        <h5 className="fw-bold mb-0"
+                                                            style={{ color: "#fff", fontSize: "16px" }}>
+                                                            Logistics (DGM)
+                                                        </h5>
+                                                        <small style={{ fontSize: "10px", opacity: 0.9 }}>
+                                                            Daily Goods Movement
+                                                        </small>
+                                                    </div>
+                                                    <FaChartLine size={21} color="#fff" />
+                                                </div>
+
+                                                <div style={{
+                                                    background: "#fff",
+                                                    borderRadius: "10px",
+                                                    padding: "9px 12px",
+                                                    marginBottom: "9px",
+                                                }}>
+                                                    <div style={{
+                                                        fontSize: "10px",
+                                                        color: "#64748b",
+                                                        fontWeight: 600,
+                                                    }}>
+                                                        Monthly Total Order Amount
+                                                    </div>
+                                                    <div style={{
+                                                        fontSize: "23px",
+                                                        fontWeight: 800,
+                                                        color: "#15803d",
+                                                    }}>
+                                                        {dgmLoading ? "..." : formatSummaryAmount(
+                                                            dgmMonthSummary.total_order_amount
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {dgmError && (
+                                                    <small className="d-block mb-2 text-white">
+                                                        {dgmError}
+                                                    </small>
+                                                )}
+
+                                                {(() => {
+                                                    const rows = [
+                                                        ["Today Invoices", asNumber(dgmTodaySummary.total_orders)],
+                                                        ["Today Amount", formatSummaryAmount(dgmTodaySummary.total_order_amount)],
+                                                        ["Today Weight", `${asNumber(dgmTodaySummary.total_weight_field_kg ?? dgmTodaySummary.total_weight_field).toFixed(3)} kg`],
+                                                        ["Month Invoices", asNumber(dgmMonthSummary.total_orders)],
+                                                        ["Month Amount", formatSummaryAmount(dgmMonthSummary.total_order_amount)],
+                                                        ["Month Weight", `${asNumber(dgmMonthSummary.total_weight_field_kg ?? dgmMonthSummary.total_weight_field).toFixed(3)} kg`],
+                                                        ["PO Amount", formatSummaryAmount(dgmMonthSummary.total_parcel_amount)],
+                                                        ["Average", `₹${asNumber(dgmMonthSummary.average).toFixed(2)}/kg`],
+                                                    ];
+
+                                                    return (
+                                                        <div style={{
+                                                            display: "grid",
+                                                            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                                                            gap: "6px",
+                                                        }}>
+                                                            {rows.map(([label, value]) => (
+                                                                <div key={label} style={{
+                                                                    background: "rgba(255,255,255,0.15)",
+                                                                    border: "1px solid rgba(255,255,255,0.2)",
+                                                                    borderRadius: "8px",
+                                                                    padding: "7px 9px",
+                                                                    minWidth: 0,
+                                                                }}>
+                                                                    <div style={{
+                                                                        fontSize: "10px",
+                                                                        opacity: 0.9,
+                                                                        marginBottom: "2px",
+                                                                    }}>
+                                                                        {label}
+                                                                    </div>
+                                                                    <div style={{
+                                                                        fontSize: "12px",
+                                                                        fontWeight: 800,
+                                                                        overflowWrap: "anywhere",
+                                                                    }}>
+                                                                        {dgmLoading ? "..." : value}
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    );
+                                                })()}
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    <Col xs={12} sm={12} lg={4}>
+                                        <div className="d-flex flex-column h-100" style={{ gap: "14px" }}>
+
+                                            {/* PURCHASE CARD */}
+                                            <Card
+                                                className="border-0 shadow-sm"
                                                 style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
+                                                    borderRadius: "16px",
+                                                    background: "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
+                                                    color: "#fff",
                                                 }}
                                             >
-                                                Waiting For Approval
-                                            </p>
+                                                <CardBody style={{ padding: "16px" }}>
+                                                    <div className="d-flex justify-content-between align-items-center mb-3">
+                                                        <div>
+                                                            <h5 className="fw-bold mb-1" style={{
+                                                                color: "#fff", fontSize: "17px"
+                                                            }}>
+                                                                Purchase
+                                                            </h5>
+                                                            <div style={{ fontSize: "11px", opacity: 0.9 }}>
+                                                                Purchase Order Management
+                                                            </div>
+                                                        </div>
+                                                        <div style={{
+                                                            width: "38px",
+                                                            height: "38px",
+                                                            borderRadius: "11px",
+                                                            background: "rgba(255,255,255,0.12)",
+                                                            border: "1px solid rgba(255,255,255,0.25)",
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "center",
+                                                        }}>
+                                                            <i
+                                                                className="ri-shopping-cart-2-line"
+                                                                style={{ fontSize: "20px", color: "#fff" }}
+                                                            />
+                                                        </div>
+                                                    </div>
 
-                                            <h2
-                                                className="fw-bold mb-3"
+                                                    <Row className="g-2">
+                                                        {[
+                                                            ["PO - Local", "/lpo/all"],
+                                                            ["PO - Internal", "/product/list/"],
+                                                        ].map(([label, path]) => (
+                                                            <Col xs={6} key={label}>
+                                                                <div
+                                                                    role="button"
+                                                                    tabIndex={0}
+                                                                    onClick={() => navigate(path)}
+                                                                    onKeyDown={e => {
+                                                                        if (e.key === "Enter" || e.key === " ") {
+                                                                            e.preventDefault();
+                                                                            navigate(path);
+                                                                        }
+                                                                    }}
+                                                                    style={{
+                                                                        background: "rgba(255,255,255,0.14)",
+                                                                        border: "1px solid rgba(255,255,255,0.3)",
+                                                                        borderRadius: "11px",
+                                                                        padding: "15px 8px",
+                                                                        textAlign: "center",
+                                                                        fontSize: "14px",
+                                                                        fontWeight: 800,
+                                                                        cursor: "pointer",
+                                                                    }}
+                                                                >
+                                                                    {label}
+                                                                </div>
+                                                            </Col>
+                                                        ))}
+                                                    </Row>
+                                                </CardBody>
+                                            </Card>
+
+                                            {/* GST CARD */}
+
+                                            {/* ================= GST CARD ================= */}
+
+                                            <Card
+                                                className="border-0 shadow-sm"
                                                 style={{
-                                                    color: "#1e3a8a",
-                                                    fontSize: "30px"
+                                                    borderRadius: "16px",
+                                                    background: "linear-gradient(135deg, #55adff 0%, #2878f7 100%)",
+                                                    color: "#ffffff",
+                                                    overflow: "hidden",
                                                 }}
                                             >
-                                                {waitingForApprovalAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#dbeafe",
-                                                    color: "#1d4ed8",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {waitingForApprovalToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* INVOICE APPROVED */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/invoiceapproved")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f5fdff",
-                                            borderLeft: "5px solid #06b6d4"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Invoice Approved
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#155e75",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {invoiceApprovedAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#cffafe",
-                                                    color: "#0e7490",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {invoiceApprovedToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                {/* Waiting For Confirmation */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/waitingforconfirmation")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fff7f7",
-                                            borderLeft: "5px solid #ef4444"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Waiting For Confirmation
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#155e75",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {waitingForConfirmationStatusAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#cffafe",
-                                                    color: "#0e7490",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {waitingForConfirmationStatusToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* Delivery Order */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/toprint")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fffaf3",
-                                            borderLeft: "5px solid #f59e0b"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Delivery Order (DO)
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#92400e",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {toPrintAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fef3c7",
-                                                    color: "#b45309",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {toPrintToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                {/* Packing Under Progress */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/packingunderprogress")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fffaf3",
-                                            borderLeft: "5px solid #f59e0b"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Printed
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#92400e",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {packingUnderProgressAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fef3c7",
-                                                    color: "#b45309",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {packingUnderProgressToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* PACKED FOR DELIVERY */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/packed")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f5fdff",
-                                            borderLeft: "5px solid #06b6d4"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Packed For Delivery (PFD)
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#155e75",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {packedForDeliveryAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#cffafe",
-                                                    color: "#0e7490",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {packedForDeliveryToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                {/* DGM */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/daily/good/movment/")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fff7f7",
-                                            borderLeft: "5px solid #ef4444"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Daily Goods Movement
-                                            </p>
-
-                                            <h2>DGM</h2>
-                                            <span>Check daily goods movement</span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* OUT FOR DELIVERY */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/readytoship")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fffaf3",
-                                            borderLeft: "5px solid #f59e0b"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Out For Delivery (OFD)
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#92400e",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {outForDeliveryAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fef3c7",
-                                                    color: "#b45309",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {outForDeliveryToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* RETURN FROM DELIVERY */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/returnfromdelivery")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fff7f7",
-                                            borderLeft: "5px solid #ef4444"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Return From Delivery (RFD)
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#991b1b",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {returnFromDeliveryAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fee2e2",
-                                                    color: "#b91c1c",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {returnFromDeliveryToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-
-                                {/* SHIPPED */}
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/shipped")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f5fff8",
-                                            borderLeft: "5px solid #22c55e"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Shipped
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#166534",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {shippedAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#dcfce7",
-                                                    color: "#15803d",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {shippedToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/orders/returnfromdelivery")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fff7f7",
-                                            borderLeft: "5px solid #ef4444"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Pre Booked
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#991b1b",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {preBookedAll}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fee2e2",
-                                                    color: "#b91c1c",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                Today:&nbsp;
-                                                <strong style={{ fontWeight: "700" }}>
-                                                    {preBookedToday}
-                                                </strong>
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/perfoma/invoices/")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#f5fdff",
-                                            borderLeft: "5px solid #06b6d4"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Proforma Invoices
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#155e75",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {proformaCountAdmin}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#cffafe",
-                                                    color: "#0e7490",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                View Proforma
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/beposoft/grv/view/")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fff7f7",
-                                            borderLeft: "5px solid #ef4444"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                Goods Return
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#991b1b",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {goodsReturn?.order || 0}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fee2e2",
-                                                    color: "#b91c1c",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                View Returns
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-
-                                <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
-                                    <Card
-                                        onClick={() => navigate("/beposoft/grv/view/")}
-                                        className="h-100 border-0 shadow-sm"
-                                        style={{
-                                            cursor: "pointer",
-                                            borderRadius: "16px",
-                                            minHeight: "155px",
-                                            background: "#fffaf3",
-                                            borderLeft: "5px solid #f59e0b"
-                                        }}
-                                    >
-                                        <CardBody className="p-3 p-md-4">
-
-                                            <p
-                                                className="fw-semibold mb-2"
-                                                style={{
-                                                    color: "#475569",
-                                                    fontSize: "14px"
-                                                }}
-                                            >
-                                                GRV Waiting for Confirmation
-                                            </p>
-
-                                            <h2
-                                                className="fw-bold mb-3"
-                                                style={{
-                                                    color: "#92400e",
-                                                    fontSize: "30px"
-                                                }}
-                                            >
-                                                {(grvWaitingForConfirmation?.order || 0)}
-                                            </h2>
-
-                                            <span
-                                                style={{
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    backgroundColor: "#fef3c7",
-                                                    color: "#b45309",
-                                                    padding: "7px 12px",
-                                                    borderRadius: "8px",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                View Pending GRV
-                                            </span>
-
-                                        </CardBody>
-                                    </Card>
-                                </Col>
-                            </>
-                        )}
-
-                    </Row>
+                                                <CardBody
+                                                    className="d-flex flex-column"
+                                                    style={{
+                                                        padding: "16px",
+                                                        gap: "12px",
+                                                    }}
+                                                >
+                                                    {/* ================= GST HEADER ================= */}
+
+                                                    <div className="d-flex justify-content-between align-items-center">
+                                                        <div>
+                                                            <h5
+                                                                className="fw-bold mb-1"
+                                                                style={{
+                                                                    color: "#ffffff",
+                                                                    fontSize: "17px",
+                                                                }}
+                                                            >
+                                                                GST
+                                                            </h5>
+
+                                                            <div
+                                                                style={{
+                                                                    fontSize: "11px",
+                                                                    color: "#ffffff",
+                                                                    opacity: 0.9,
+                                                                }}
+                                                            >
+                                                                Company Wise GST Summary
+                                                            </div>
+                                                        </div>
+
+                                                        {/* REFRESH BUTTON */}
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={gstRefresh}
+                                                            disabled={gstLoading}
+                                                            aria-label="Refresh GST"
+                                                            style={{
+                                                                width: "36px",
+                                                                height: "36px",
+                                                                flexShrink: 0,
+                                                                borderRadius: "10px",
+                                                                border: "1px solid rgba(255,255,255,0.3)",
+                                                                background: "rgba(255,255,255,0.14)",
+                                                                color: "#ffffff",
+                                                                cursor: gstLoading ? "wait" : "pointer",
+                                                                display: "flex",
+                                                                alignItems: "center",
+                                                                justifyContent: "center",
+                                                            }}
+                                                        >
+                                                            <i
+                                                                className="ri-refresh-line"
+                                                                style={{
+                                                                    fontSize: "18px",
+                                                                    color: "#ffffff",
+                                                                }}
+                                                            />
+                                                        </button>
+                                                    </div>
+
+                                                    {/* ================= PERIOD FILTER ================= */}
+
+                                                    <div
+                                                        style={{
+                                                            display: "grid",
+                                                            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                                                            gap: "7px",
+                                                            width: "100%",
+                                                        }}
+                                                    >
+                                                        {[
+                                                            ["Today", "today"],
+                                                            ["This Month", "month"],
+                                                        ].map(([label, value]) => (
+                                                            <button
+                                                                key={value}
+                                                                type="button"
+                                                                onClick={() => setGstPeriod(value)}
+                                                                style={{
+                                                                    border: "none",
+                                                                    padding: "9px",
+                                                                    borderRadius: "9px",
+                                                                    fontSize: "12px",
+                                                                    fontWeight: 800,
+                                                                    cursor: "pointer",
+                                                                    background:
+                                                                        gstPeriod === value
+                                                                            ? "#ffffff"
+                                                                            : "rgba(255,255,255,0.15)",
+                                                                    color:
+                                                                        gstPeriod === value
+                                                                            ? "#2878f7"
+                                                                            : "#ffffff",
+                                                                }}
+                                                            >
+                                                                {label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+
+                                                    {/* ================= GST CONTENT ================= */}
+
+                                                    {gstLoading ? (
+                                                        <div className="text-center py-4">
+                                                            <div
+                                                                className="spinner-border spinner-border-sm text-white"
+                                                                role="status"
+                                                            />
+
+                                                            <div
+                                                                className="mt-2"
+                                                                style={{ fontSize: "12px" }}
+                                                            >
+                                                                Loading GST...
+                                                            </div>
+                                                        </div>
+                                                    ) : gstError ? (
+                                                        <div className="text-center py-3">
+                                                            <div
+                                                                style={{
+                                                                    fontSize: "12px",
+                                                                    color: "#ffffff",
+                                                                    overflowWrap: "anywhere",
+                                                                }}
+                                                            >
+                                                                {gstError}
+                                                            </div>
+
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-sm btn-light mt-2"
+                                                                onClick={gstRefresh}
+                                                            >
+                                                                Retry
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <div
+                                                            className="d-flex flex-column"
+                                                            style={{
+                                                                gap: "10px",
+                                                                width: "100%",
+                                                            }}
+                                                        >
+                                                            {gstCompanyKeys.length === 0 ? (
+                                                                <div
+                                                                    style={{
+                                                                        textAlign: "center",
+                                                                        padding: "15px",
+                                                                        fontSize: "12px",
+                                                                        color: "#ffffff",
+                                                                    }}
+                                                                >
+                                                                    No company data
+                                                                </div>
+                                                            ) : (
+                                                                gstCompanyKeys.map((companyId) => {
+                                                                    const totals = gstSelectedData[companyId] || {};
+
+                                                                    const amountRows = [
+                                                                        {
+                                                                            label: "Total Order Amount",
+                                                                            value: totals.net,
+                                                                        },
+                                                                        {
+                                                                            label: "Total GST",
+                                                                            value: totals.gst,
+                                                                        },
+                                                                        {
+                                                                            label: "Total Amount Without Tax",
+                                                                            value: totals.withoutTax,
+                                                                        },
+                                                                    ];
+
+
+                                                                    return (
+                                                                        <div
+                                                                            key={companyId}
+                                                                            role="button"
+                                                                            tabIndex={0}
+                                                                            aria-label={`Open GST report for ${gstCompanyNames[companyId]}`}
+                                                                            onClick={() => {
+                                                                                const now = new Date();
+
+                                                                                const formatDate = (date) => {
+                                                                                    const year = date.getFullYear();
+                                                                                    const month = String(
+                                                                                        date.getMonth() + 1
+                                                                                    ).padStart(2, "0");
+                                                                                    const day = String(
+                                                                                        date.getDate()
+                                                                                    ).padStart(2, "0");
+
+                                                                                    return `${year}-${month}-${day}`;
+                                                                                };
+
+                                                                                const today = formatDate(now);
+
+                                                                                const startDate =
+                                                                                    gstPeriod === "month"
+                                                                                        ? formatDate(
+                                                                                            new Date(
+                                                                                                now.getFullYear(),
+                                                                                                now.getMonth(),
+                                                                                                1
+                                                                                            )
+                                                                                        )
+                                                                                        : today;
+
+                                                                                navigate(
+                                                                                    `/company-gst-report/${encodeURIComponent(companyId)}`,
+                                                                                    {
+                                                                                        state: {
+                                                                                            companyName:
+                                                                                                gstCompanyNames[companyId],
+                                                                                            startDate: startDate,
+                                                                                            endDate: today,
+                                                                                        },
+                                                                                    }
+                                                                                );
+                                                                            }}
+                                                                            onKeyDown={(event) => {
+                                                                                if (
+                                                                                    event.key === "Enter" ||
+                                                                                    event.key === " "
+                                                                                ) {
+                                                                                    event.preventDefault();
+                                                                                    event.currentTarget.click();
+                                                                                }
+                                                                            }}
+                                                                            style={{
+                                                                                cursor: "pointer",
+                                                                                background: "rgba(15,65,150,0.16)",
+                                                                                border:
+                                                                                    "1px solid rgba(255,255,255,0.25)",
+                                                                                borderRadius: "11px",
+                                                                                padding: "10px",
+                                                                                minWidth: 0,
+                                                                                display: "flex",
+                                                                                flexDirection: "column",
+                                                                                gap: "10px",
+                                                                            }}
+                                                                        >
+
+                                                                            {/* COMPANY NAME */}
+
+                                                                            <div
+                                                                                style={{
+                                                                                    fontSize: "12px",
+                                                                                    fontWeight: 800,
+                                                                                    color: "#ffffff",
+                                                                                    lineHeight: "1.4",
+                                                                                    overflowWrap: "anywhere",
+                                                                                }}
+                                                                            >
+                                                                                {gstCompanyNames[companyId]}
+                                                                            </div>
+
+                                                                            {/* COMPANY GST VALUES - COLUMN WISE */}
+
+                                                                            <div
+                                                                                style={{
+                                                                                    display: "grid",
+                                                                                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                                                                                    gap: "8px",
+                                                                                    width: "100%",
+                                                                                }}
+                                                                            >
+                                                                                {amountRows.map((item) => (
+                                                                                    <div
+                                                                                        key={item.label}
+                                                                                        style={{
+                                                                                            background: "rgba(255,255,255,0.12)",
+                                                                                            border: "1px solid rgba(255,255,255,0.15)",
+                                                                                            borderRadius: "8px",
+                                                                                            padding: "8px",
+                                                                                            minWidth: 0,
+                                                                                        }}
+                                                                                    >
+                                                                                        <div
+                                                                                            style={{
+                                                                                                fontSize: "10px",
+                                                                                                color: "#ffffff",
+                                                                                                opacity: 0.9,
+                                                                                                marginBottom: "4px",
+                                                                                                lineHeight: "1.3",
+                                                                                                overflowWrap: "anywhere",
+                                                                                            }}
+                                                                                        >
+                                                                                            {item.label}
+                                                                                        </div>
+
+                                                                                        <div
+                                                                                            style={{
+                                                                                                fontSize: "13px",
+                                                                                                fontWeight: 800,
+                                                                                                color: "#ffffff",
+                                                                                                lineHeight: "1.4",
+                                                                                                overflowWrap: "anywhere",
+                                                                                            }}
+                                                                                        >
+                                                                                            {gstFormatAmount(item.value)}
+                                                                                        </div>
+                                                                                    </div>
+                                                                                ))}
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                })
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </CardBody>
+                                            </Card>
+
+                                        </div>
+                                    </Col>
+                                </Row>
+                            )}
+
+                            {/* SALES & LOGISTICS - ADMIN / COO  / ACCOUNTS   */}
+                            {role !== "CEO" && (
+                                <>
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/dashboard/todaysbill-details")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f8fbff",
+                                                borderLeft: "5px solid #3b82f6"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Today's Bill
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#1e3a8a",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {allTodayOrdersCount}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#dbeafe",
+                                                        color: "#1d4ed8",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today's Orders
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    {/* WAITING FOR APPROVAL */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/invoicecreated")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f8fbff",
+                                                borderLeft: "5px solid #3b82f6"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Waiting For Approval
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#1e3a8a",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {waitingForApprovalAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#dbeafe",
+                                                        color: "#1d4ed8",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {waitingForApprovalToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* INVOICE APPROVED */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/invoiceapproved")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f5fdff",
+                                                borderLeft: "5px solid #06b6d4"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Invoice Approved
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#155e75",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {invoiceApprovedAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#cffafe",
+                                                        color: "#0e7490",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {invoiceApprovedToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    {/* Waiting For Confirmation */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/waitingforconfirmation")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fff7f7",
+                                                borderLeft: "5px solid #ef4444"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Waiting For Confirmation
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#155e75",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {waitingForConfirmationStatusAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#cffafe",
+                                                        color: "#0e7490",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {waitingForConfirmationStatusToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* Delivery Order */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/toprint")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fffaf3",
+                                                borderLeft: "5px solid #f59e0b"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Delivery Order (DO)
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#92400e",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {toPrintAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fef3c7",
+                                                        color: "#b45309",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {toPrintToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    {/* Packing Under Progress */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/packingunderprogress")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fffaf3",
+                                                borderLeft: "5px solid #f59e0b"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Printed
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#92400e",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {packingUnderProgressAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fef3c7",
+                                                        color: "#b45309",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {packingUnderProgressToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* PACKED FOR DELIVERY */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/packed")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f5fdff",
+                                                borderLeft: "5px solid #06b6d4"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Packed For Delivery (PFD)
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#155e75",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {packedForDeliveryAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#cffafe",
+                                                        color: "#0e7490",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {packedForDeliveryToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    {/* DGM */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/daily/good/movment/")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fff7f7",
+                                                borderLeft: "5px solid #ef4444"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Daily Goods Movement
+                                                </p>
+
+                                                <h2>DGM</h2>
+                                                <span>Check daily goods movement</span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* OUT FOR DELIVERY */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/readytoship")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fffaf3",
+                                                borderLeft: "5px solid #f59e0b"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Out For Delivery (OFD)
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#92400e",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {outForDeliveryAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fef3c7",
+                                                        color: "#b45309",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {outForDeliveryToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* RETURN FROM DELIVERY */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/returnfromdelivery")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fff7f7",
+                                                borderLeft: "5px solid #ef4444"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Return From Delivery (RFD)
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#991b1b",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {returnFromDeliveryAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fee2e2",
+                                                        color: "#b91c1c",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {returnFromDeliveryToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+
+                                    {/* SHIPPED */}
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/shipped")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f5fff8",
+                                                borderLeft: "5px solid #22c55e"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Shipped
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#166534",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {shippedAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#dcfce7",
+                                                        color: "#15803d",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {shippedToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/orders/returnfromdelivery")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fff7f7",
+                                                borderLeft: "5px solid #ef4444"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Pre Booked
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#991b1b",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {preBookedAll}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fee2e2",
+                                                        color: "#b91c1c",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    Today:&nbsp;
+                                                    <strong style={{ fontWeight: "700" }}>
+                                                        {preBookedToday}
+                                                    </strong>
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/perfoma/invoices/")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#f5fdff",
+                                                borderLeft: "5px solid #06b6d4"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Proforma Invoices
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#155e75",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {proformaCountAdmin}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#cffafe",
+                                                        color: "#0e7490",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    View Proforma
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/beposoft/grv/view/")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fff7f7",
+                                                borderLeft: "5px solid #ef4444"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    Goods Return
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#991b1b",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {goodsReturn?.order || 0}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fee2e2",
+                                                        color: "#b91c1c",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    View Returns
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+
+                                    <Col xs={12} sm={6} md={6} lg={4} xl={true} xxl={true} className="dashboard-status-col">
+                                        <Card
+                                            onClick={() => navigate("/beposoft/grv/view/")}
+                                            className="h-100 border-0 shadow-sm"
+                                            style={{
+                                                cursor: "pointer",
+                                                borderRadius: "16px",
+                                                minHeight: "155px",
+                                                background: "#fffaf3",
+                                                borderLeft: "5px solid #f59e0b"
+                                            }}
+                                        >
+                                            <CardBody className="p-3 p-md-4">
+
+                                                <p
+                                                    className="fw-semibold mb-2"
+                                                    style={{
+                                                        color: "#475569",
+                                                        fontSize: "14px"
+                                                    }}
+                                                >
+                                                    GRV Waiting for Confirmation
+                                                </p>
+
+                                                <h2
+                                                    className="fw-bold mb-3"
+                                                    style={{
+                                                        color: "#92400e",
+                                                        fontSize: "30px"
+                                                    }}
+                                                >
+                                                    {(grvWaitingForConfirmation?.order || 0)}
+                                                </h2>
+
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        backgroundColor: "#fef3c7",
+                                                        color: "#b45309",
+                                                        padding: "7px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "500"
+                                                    }}
+                                                >
+                                                    View Pending GRV
+                                                </span>
+
+                                            </CardBody>
+                                        </Card>
+                                    </Col>
+                                </>
+                            )}
+
+                        </Row>
+                    </>
                 )}
 
                 {(role === "Accounts / Accounting" || role === "ADMIN") && (
@@ -5565,8 +6365,8 @@ const ChartSection = () => {
                                                                         padding:
                                                                             "clamp(14px, 2vw, 20px) clamp(12px, 1.5vw, 16px)",
                                                                         border: `2px solid ${rank === 1
-                                                                                ? theme.border
-                                                                                : "transparent"
+                                                                            ? theme.border
+                                                                            : "transparent"
                                                                             }`,
                                                                         boxShadow:
                                                                             rank === 1

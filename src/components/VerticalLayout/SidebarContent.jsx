@@ -1245,6 +1245,7 @@ const SidebarContent = (props) => {
                   {role === 'ADMIN' ||
                     role === 'CEO' ||
                     role === 'COO' ||
+                    role === 'IT' ||
                     role === 'HR' ? (
                     <>
                       <li>

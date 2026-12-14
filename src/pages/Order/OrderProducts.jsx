@@ -1745,8 +1745,18 @@ const FormLayouts = () => {
 
     const canModifyOrder = canEditOrder && !isShipped;
 
+    const isIT = role === "IT";
+
+    // const canModifyOrderTable =
+    //     canModifyOrder && role !== "Accounts / Accounting";
+
     const canModifyOrderTable =
-        canModifyOrder && role !== "Accounts / Accounting";
+        isIT ||
+        (canModifyOrder && role !== "Accounts / Accounting");
+
+
+    const isOrderTableFieldsDisabled =
+        !isIT && isOrderFieldsDisabled;
 
     const isAccounts = role === "Accounts / Accounting";
 
@@ -2593,7 +2603,8 @@ const FormLayouts = () => {
                                                                         type="number"
                                                                         value={item.quantity}
                                                                         // disabled={!canEditOrder}
-                                                                        disabled={isOrderFieldsDisabled || !canEditOrder}
+                                                                        // disabled={isOrderFieldsDisabled || !canEditOrder}
+                                                                        disabled={isOrderTableFieldsDisabled || !canEditOrder}
                                                                         onChange={(e) => handleItemChange(index, 'quantity', Number(e.target.value))}
                                                                         style={{ width: '80px' }}
                                                                     />
@@ -2604,7 +2615,8 @@ const FormLayouts = () => {
                                                                         step="0.01"
                                                                         value={item.rate}
                                                                         // disabled={!canEditOrder}
-                                                                        disabled={isOrderFieldsDisabled || !canEditOrder}
+                                                                        // disabled={isOrderFieldsDisabled || !canEditOrder}
+                                                                        disabled={isOrderTableFieldsDisabled || !canEditOrder}
                                                                         onChange={(e) => handleItemChange(index, 'rate', e.target.value)}
                                                                         style={{ width: '80px' }}
                                                                     />
@@ -2615,7 +2627,8 @@ const FormLayouts = () => {
                                                                         step="0.01"
                                                                         value={item.discount}
                                                                         // disabled={!canEditOrder}
-                                                                        disabled={isOrderFieldsDisabled || !canEditOrder}
+                                                                        // disabled={isOrderFieldsDisabled || !canEditOrder}
+                                                                        disabled={isOrderTableFieldsDisabled || !canEditOrder}
                                                                         onChange={(e) => handleItemChange(index, 'discount', e.target.value)}
                                                                         style={{ width: '80px' }}
                                                                     />
@@ -3100,19 +3113,19 @@ const FormLayouts = () => {
                                             {/* {canModifyOrder &&
                                                 (!isAccounts || accountsCanEditShippingCharge) && ( */}
                                             {(canModifyOrder || canEditShippingCharge) && (
-                                                    <div
-                                                        className="mb-3 mt-3"
-                                                        style={{ textAlign: "right" }}
+                                                <div
+                                                    className="mb-3 mt-3"
+                                                    style={{ textAlign: "right" }}
+                                                >
+                                                    <Button
+                                                        color="primary"
+                                                        type="button"
+                                                        onClick={handleSubmit}
                                                     >
-                                                        <Button
-                                                            color="primary"
-                                                            type="button"
-                                                            onClick={handleSubmit}
-                                                        >
-                                                            Submit
-                                                        </Button>
-                                                    </div>
-                                                )}
+                                                        Submit
+                                                    </Button>
+                                                </div>
+                                            )}
                                         </CardBody>
                                     </Card>
                                     <style jsx>{`

@@ -1414,7 +1414,7 @@ const FormLayouts = () => {
     ) + shippingCharge;
 
     const showRackDetails =
-        (role === "ADMIN" || role === "IT" || role === "COO" || role === "Accounts / Accounting") &&
+        (role === "ADMIN" || role === "IT" || role === "COO" || role === "CMO" || role === "Accounts / Accounting") &&
         ["Invoice Approved", "Pre Booked", "Waiting For Confirmation", "To Print", "Packed", "Packing under progress", "Ready to ship",].includes(formik.values.status);
 
     // ADD ONLY: cap per-rack input so total never exceeds the order line quantity
@@ -1697,6 +1697,7 @@ const FormLayouts = () => {
         "Accounts / Accounting",
         "CEO",
         "COO",
+        "CMO",
         "BDM",
         "BDO",
         "Marketing",
@@ -1729,6 +1730,7 @@ const FormLayouts = () => {
         "Accounts / Accounting",
         "CEO",
         "COO",
+        "CMO",
         "ADMIN",
         "IT",
         "HR",
@@ -1737,7 +1739,7 @@ const FormLayouts = () => {
 
 
     const canEditCreditFields =
-        ["ADMIN", "CEO", "COO", "HR", "IT", "Accounts / Accounting"].includes(role) &&
+        ["ADMIN", "CEO", "COO", "CMO", "HR", "IT", "Accounts / Accounting"].includes(role) &&
         String(originalAccountFields.payment_status || "")
             .trim()
             .toLowerCase() === "credit";

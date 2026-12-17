@@ -15,6 +15,7 @@ import {
     useNavigate,
     useParams
 } from "react-router-dom";
+import XLSX from "xlsx-js-style";
 
 const localDate = () => {
     const date = new Date();
@@ -155,6 +156,340 @@ const CompanyFinanceReport = () => {
             start: startDate,
             end: endDate
         });
+    };
+
+    const handleExportExcel = () => {
+        if (!report || loading) return;
+
+        const workbook = XLSX.utils.book_new();
+
+        const border = {
+            top: { style: "thin", color: { rgb: "D1D5DB" } },
+            bottom: { style: "thin", color: { rgb: "D1D5DB" } },
+            left: { style: "thin", color: { rgb: "D1D5DB" } },
+            right: { style: "thin", color: { rgb: "D1D5DB" } }
+        };
+
+        const titleStyle = {
+            font: {
+                bold: true,
+                sz: 16,
+                color: { rgb: "FFFFFF" }
+            },
+            fill: {
+                fgColor: { rgb: "1F2937" }
+            },
+            alignment: {
+                horizontal: "center",
+                vertical: "center"
+            }
+        };
+
+        const headerStyle = {
+            font: {
+                bold: true,
+                color: { rgb: "FFFFFF" },
+                sz: 11
+            },
+            fill: {
+                fgColor: { rgb: "4F46E5" }
+            },
+            alignment: {
+                horizontal: "center",
+                vertical: "center"
+            },
+            border
+        };
+
+        const totalStyle = {
+            font: {
+                bold: true,
+                color: { rgb: "1F2937" }
+            },
+            fill: {
+                fgColor: { rgb: "DBEAFE" }
+            },
+            border,
+            alignment: {
+                vertical: "center"
+            }
+        };
+
+        const amountFormat = '"₹" #,##0.00';
+
+        const data = [
+            ["COMPANY FINANCE REPORT"],
+            ["Company Name", companyName],
+            ["Start Date", appliedDates.start],
+            ["End Date", appliedDates.end],
+            ["Total Banks", report.total_banks ?? 0],
+            [],
+            ["FINANCE SUMMARY"],
+            ["Particulars", "Amount (INR)"],
+            [
+                "Opening Balance",
+                Number(report.opening_balance ?? 0)
+            ],
+            [
+                "Total Credit",
+                Number(report.credit ?? 0)
+            ],
+            [
+                "Total Debit",
+                Number(report.debit ?? 0)
+            ],
+            [
+                "Closing Balance",
+                Number(report.closing_balance ?? 0)
+            ],
+            [],
+            ["BANK-WISE BREAKDOWN"],
+            [
+                "Sl No",
+                "Bank ID",
+                "Bank Name",
+                "Opening Balance",
+                "Credit",
+                "Debit",
+                "Closing Balance"
+            ],
+            ...(report.banks || []).map((bank, index) => [
+                index + 1,
+                bank.id,
+                bank.name,
+                Number(bank.opening_balance ?? 0),
+                Number(bank.credit ?? 0),
+                Number(bank.debit ?? 0),
+                Number(bank.closing_balance ?? 0)
+            ]),
+            [
+                "",
+                "",
+                "GRAND TOTAL",
+                Number(report.opening_balance ?? 0),
+                Number(report.credit ?? 0),
+                Number(report.debit ?? 0),
+                Number(report.closing_balance ?? 0)
+            ]
+        ];
+
+        const worksheet = XLSX.utils.aoa_to_sheet(data);
+
+        // Column widths
+        worksheet["!cols"] = [
+            { wch: 25 },
+            { wch: 25 },
+            { wch: 35 },
+            { wch: 24 },
+            { wch: 22 },
+            { wch: 22 },
+            { wch: 24 }
+        ];
+
+        // Merge title rows
+        worksheet["!merges"] = [
+            {
+                s: { r: 0, c: 0 },
+                e: { r: 0, c: 6 }
+            },
+            {
+                s: { r: 6, c: 0 },
+                e: { r: 6, c: 6 }
+            },
+            {
+                s: { r: 13, c: 0 },
+                e: { r: 13, c: 6 }
+            }
+        ];
+
+        // Row heights
+        worksheet["!rows"] = data.map((_, index) => ({
+            hpt: [0, 6, 13].includes(index)
+                ? 30
+                : 24
+        }));
+
+        // Apply styles
+        const range = XLSX.utils.decode_range(
+            worksheet["!ref"]
+        );
+
+        for (let r = range.s.r; r <= range.e.r; r++) {
+            for (let c = range.s.c; c <= range.e.c; c++) {
+
+                const address = XLSX.utils.encode_cell({
+                    r,
+                    c
+                });
+
+                if (!worksheet[address]) {
+                    worksheet[address] = {
+                        t: "s",
+                        v: ""
+                    };
+                }
+
+                const cell = worksheet[address];
+
+                // Main and section titles
+                if ([0, 6, 13].includes(r)) {
+                    cell.s = titleStyle;
+                    continue;
+                }
+
+                // Empty separator rows
+                if ([5, 12].includes(r)) {
+                    continue;
+                }
+
+                // Table headers
+                if (
+                    (r === 7 && c <= 1) ||
+                    r === 14
+                ) {
+                    cell.s = headerStyle;
+                    continue;
+                }
+
+                // Grand total
+                if (r === data.length - 1) {
+                    cell.s = {
+                        ...totalStyle,
+                        alignment: {
+                            horizontal: c >= 3
+                                ? "right"
+                                : "left",
+                            vertical: "center"
+                        }
+                    };
+
+                    if (c >= 3) {
+                        cell.z = amountFormat;
+                    }
+
+                    continue;
+                }
+
+                // Company details
+                if (r >= 1 && r <= 4 && c <= 1) {
+                    cell.s = {
+                        font: {
+                            bold: c === 0,
+                            color: { rgb: "1F2937" }
+                        },
+                        alignment: {
+                            horizontal: "left",
+                            vertical: "center"
+                        },
+                        border
+                    };
+
+                    continue;
+                }
+
+                // Finance summary
+                if (r >= 8 && r <= 11 && c <= 1) {
+
+                    const colors = {
+                        8: "2563EB",
+                        9: "15803D",
+                        10: "DC2626",
+                        11: "0891B2"
+                    };
+
+                    cell.s = {
+                        font: {
+                            bold: true,
+                            color: {
+                                rgb: colors[r]
+                            }
+                        },
+                        fill: {
+                            fgColor: {
+                                rgb: r === 11
+                                    ? "DBEAFE"
+                                    : "F8FAFC"
+                            }
+                        },
+                        alignment: {
+                            horizontal: c === 1
+                                ? "right"
+                                : "left",
+                            vertical: "center"
+                        },
+                        border
+                    };
+
+                    if (c === 1) {
+                        cell.z = amountFormat;
+                    }
+
+                    continue;
+                }
+
+                // Bank-wise data
+                if (r >= 15) {
+
+                    let fontColor = "1F2937";
+
+                    if (c === 4) fontColor = "15803D";
+                    if (c === 5) fontColor = "DC2626";
+                    if (c === 6) fontColor = "2563EB";
+
+                    cell.s = {
+                        font: {
+                            sz: 11,
+                            bold: c === 6,
+                            color: { rgb: fontColor }
+                        },
+                        fill: {
+                            fgColor: {
+                                rgb: r % 2 === 0
+                                    ? "F1F5F9"
+                                    : "FFFFFF"
+                            }
+                        },
+                        alignment: {
+                            horizontal: c >= 3
+                                ? "right"
+                                : c <= 1
+                                    ? "center"
+                                    : "left",
+                            vertical: "center"
+                        },
+                        border
+                    };
+
+                    if (c >= 3) {
+                        cell.z = amountFormat;
+                    }
+                }
+            }
+        }
+
+        // Enable column filters
+        worksheet["!autofilter"] = {
+            ref: `A15:G${data.length - 1}`
+        };
+
+        XLSX.utils.book_append_sheet(
+            workbook,
+            worksheet,
+            "Finance Report"
+        );
+
+        // Dynamic filename
+        const safeCompanyName = companyName.replace(
+            /[^a-zA-Z0-9_-]/g,
+            "_"
+        );
+
+        const fileName =
+            `${safeCompanyName}_Finance_Report_` +
+            `${appliedDates.start}_to_` +
+            `${appliedDates.end}.xlsx`;
+
+        XLSX.writeFile(workbook, fileName);
     };
 
     return (
@@ -330,7 +665,7 @@ const CompanyFinanceReport = () => {
 
                             <Row className="g-3 align-items-end">
 
-                                <Col xs={12} md={4}>
+                                <Col xs={12} md={3}>
 
                                     <label
                                         htmlFor="finance-start-date"
@@ -364,7 +699,7 @@ const CompanyFinanceReport = () => {
 
                                 </Col>
 
-                                <Col xs={12} md={4}>
+                                <Col xs={12} md={3}>
 
                                     <label
                                         htmlFor="finance-end-date"
@@ -398,7 +733,7 @@ const CompanyFinanceReport = () => {
 
                                 </Col>
 
-                                <Col xs={12} md={4}>
+                                <Col xs={12} md={3}>
 
                                     <Button
                                         type="submit"
@@ -415,6 +750,26 @@ const CompanyFinanceReport = () => {
                                         Apply Filter
                                     </Button>
 
+                                </Col>
+
+                                <Col xs={12} md={3}>
+                                    <Button
+                                        type="button"
+                                        color="success"
+                                        onClick={handleExportExcel}
+                                        disabled={loading || !report}
+                                        className="w-100"
+                                        style={{
+                                            borderRadius: "12px",
+                                            padding: "12px 16px",
+                                            fontWeight: 600,
+                                            background: "#15803d",
+                                            border: "1px solid #15803d"
+                                        }}
+                                    >
+                                        <i className="bx bx-spreadsheet me-2"></i>
+                                        Export Excel
+                                    </Button>
                                 </Col>
 
                             </Row>

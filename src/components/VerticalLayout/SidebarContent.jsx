@@ -415,7 +415,7 @@ const SidebarContent = (props) => {
                     </li>
                   )}
 
-                  {role === 'ADMIN' || role === 'HR' || role === "Accounts / Accounting" || role === 'IT' || role === 'CEO' || role === 'CSO' || role === 'COO' ? (
+                  {role === 'ADMIN' || role === 'HR' || role === "Accounts / Accounting" || role === 'IT' || role === 'CMO' || role === 'CEO' || role === 'CSO' || role === 'COO' ? (
                     <>
                       <li>
                         <Link to="/performa/list/paymentslip/">{props.t("Proforma With Payment Slip")}</Link>
@@ -1187,6 +1187,7 @@ const SidebarContent = (props) => {
                         (
                           role === "Accounts / Accounting" ||
                           role === "ADMIN" ||
+                          role === "CMO" ||
                           role === "BDM" ||
                           role === "Warehouse Admin" ||
                           role === "HR" ||
@@ -1245,6 +1246,7 @@ const SidebarContent = (props) => {
                   {role === 'ADMIN' ||
                     role === 'CEO' ||
                     role === 'COO' ||
+                    role === 'CMO' ||
                     role === 'IT' ||
                     role === 'HR' ? (
                     <>
@@ -1382,7 +1384,7 @@ const SidebarContent = (props) => {
               </li>
             ) : null}
 
-            {role === 'ADMIN' || role === 'HR' || role === 'IT' || role === 'Accounts / Accounting' || role === 'COO' || role === 'CEO' ? (
+            {role === 'ADMIN' || role === 'HR' || role === 'CMO' || role === 'IT' || role === 'Accounts / Accounting' || role === 'COO' || role === 'CEO' ? (
               <li>
                 <Link to="/#" className="has-arrow">
                   <FaUsers size={20} style={{ marginRight: '8px' }} />
@@ -1395,7 +1397,7 @@ const SidebarContent = (props) => {
               </li>
             ) : null}
 
-            {role === 'ADMIN' || role === 'HR' || role === 'Accounts / Accounting' || role === 'COO' || role === 'CEO' ? (
+            {role === 'ADMIN' || role === 'CMO' || role === 'IT' || role === 'HR' || role === 'Accounts / Accounting' || role === 'COO' || role === 'CEO' ? (
               <li>
                 <Link to="/#" className="has-arrow">
                   <FaUsers size={20} style={{ marginRight: '8px' }} />

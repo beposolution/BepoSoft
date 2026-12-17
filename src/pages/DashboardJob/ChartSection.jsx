@@ -2562,7 +2562,7 @@ const ChartSection = () => {
 
     useEffect(() => {
         const allowedRoles = [
-            "ADMIN", "COO", "CEO", "Accounts / Accounting"
+            "ADMIN", "COO", "CEO", "CMO", "Accounts / Accounting"
         ];
 
         if (!token || !allowedRoles.includes(role)) return;
@@ -3051,6 +3051,7 @@ const ChartSection = () => {
                     {!(role === "ADMIN" ||
                         role === "Accounts / Accounting" ||
                         role === "COO" ||
+                        role === "CMO" ||
                         role === "CEO" ||
                         role === "CSO") && (
                             <Col xs={12} sm={6} md={6} lg={4} xl={3}>
@@ -3063,6 +3064,7 @@ const ChartSection = () => {
                         role === "Accounts / Accounting" ||
                         role === "Warehouse Admin" ||
                         role === "COO" ||
+                        role === "CMO" ||
                         role === "CEO" ||
                         role === "CSO") && (
                             <Col xs={12} sm={6} md={6} lg={4} xl={3}>
@@ -4041,7 +4043,7 @@ const ChartSection = () => {
 
                 {/* ADMIN & Accounts / Accounting dashboard */}
 
-                {(role === "ADMIN" || role === "Accounts / Accounting" || role === "COO" || role === "CEO") && (
+                {(role === "ADMIN" || role === "Accounts / Accounting" || role === "COO" || role === "CMO" || role === "CEO") && (
 
                     <>
 
@@ -4300,7 +4302,7 @@ const ChartSection = () => {
 
                             {/* ================= END FINANCE CARD ================= */}
 
-                            {["ADMIN", "COO", "CEO", "Accounts / Accounting"].includes(role) && (
+                            {["ADMIN", "CMO", "COO", "CEO", "Accounts / Accounting"].includes(role) && (
 
                                 <Row className="g-3 mb-3">
 
@@ -5771,7 +5773,7 @@ const ChartSection = () => {
                     </>
                 )}
 
-                {(role === "Accounts / Accounting" || role === "ADMIN") && (
+                {(role === "Accounts / Accounting" || role === "CMO" || role === "ADMIN") && (
                     <Row className="mb-4">
                         <Col xs={12}>
                             <Card

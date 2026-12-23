@@ -949,6 +949,12 @@ const SidebarContent = (props) => {
                       </li>
                     </>
                   )}
+                  <li>
+                    <Link to="/daily/finance/report/">{props.t("Daily Finance Report")}</Link>
+                  </li>
+                  <li>
+                    <Link to="/reports/sales/all-in-one/">{props.t("MEXPO - SALES REPORT - ALL IN ONE SHEET")}</Link>
+                  </li>
                 </ul>
               </li>
             )}

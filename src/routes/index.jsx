@@ -502,6 +502,8 @@ import RejectedInternationalPurchase from "../pages/InternationalPurchase/Reject
 import InternationalPurchaseEdit from "../pages/InternationalPurchase/InternationalPurchaseEdit";
 import RackWiseProductReport from "../pages/Resports/RackWiseProductReport";
 import MyMonthlySalary from "../pages/Staff/MyMonthlySalary";
+import AllInOneSalesReport from "../pages/Resports/AllInOneSalesReport";
+import DailyFinanceReport from "../pages/Resports/DailyFinanceReport";
 
 
 
@@ -848,6 +850,8 @@ const authProtectedRoutes = [
   { path: "/bdm/view/bdo/overall/report/", component: <ViewBDMBDOsReport /> },
   { path: "/admin/category/report/view/", component: <CategoryReport /> },
   { path: "/admin/sales/cd/report/view/", component: <SalesCDReport /> },
+  { path: "/reports/sales/all-in-one/", component: <AllInOneSalesReport /> },
+  { path: "/daily/finance/report/", component: <DailyFinanceReport /> },
 
 
   // LPO

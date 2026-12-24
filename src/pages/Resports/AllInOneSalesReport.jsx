@@ -1,9 +1,36 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import axios from "axios";
-import { Alert, Button, Card, CardBody, Col, Label, Row, Spinner, Table } from "reactstrap";
-import { ToastContainer, toast } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
-import XLSX from "xlsx-js-style";
+import * as XLSX from "xlsx-js-style";
+
+// Plain HTML equivalents for the original report controls.
+// No reactstrap or react-toastify dependency is required.
+function Button({ color = "primary", size, outline, className = "", type = "button", children, ...props }) {
+    return <button type={type} className={`btn btn-${outline ? "outline-" : ""}${color} ${size ? "btn-" + size : ""} ${className}`} {...props}>{children}</button>;
+}
+function Card({ className = "", children }) {
+    return <div className={`card ${className}`}>{children}</div>;
+}
+function CardBody({ className = "", children }) {
+    return <div className={`card-body ${className}`}>{children}</div>;
+}
+function Row({ className = "", children }) {
+    return <div className={`row ${className}`}>{children}</div>;
+}
+function Col({ sm, lg, className = "", children }) {
+    return <div className={`${sm ? "col-sm-" + sm : ""} ${lg ? "col-lg-" + lg : ""} ${className}`}>{children}</div>;
+}
+function Label({ children, ...props }) {
+    return <label className="form-label" {...props}>{children}</label>;
+}
+function Alert({ color = "danger", children }) {
+    return <div className={`alert alert-${color}`} role="alert">{children}</div>;
+}
+function Spinner({ color, size, className = "" }) {
+    return <span className={`spinner-border ${color ? "text-" + color : ""} ${size === "sm" ? "spinner-border-sm" : ""} ${className}`} role="status" aria-label="Loading" />;
+}
+function Table({ bordered, className = "", children }) {
+    return <table className={`table ${bordered ? "table-bordered" : ""} ${className}`}>{children}</table>;
+}
 
 const API_URL = `${import.meta.env.VITE_APP_KEY.replace(/\/?$/, "/")}reports/sales/all-in-one/`;
 const SECTIONS = [
@@ -102,6 +129,437 @@ function totalsFor(section, summary) {
         volume !== 0 ? 1 : 0,
         ...(product ? [number(summary.total_qty) ? volume / number(summary.total_qty) : 0] : []),
     ];
+}
+
+// F. Sales charts. The API returns the first 50 rows sorted by volume
+// (states/BDOs/customers) or quantity (products). Top-N charts therefore
+// do not require extra API requests or depend on scrolling the tables.
+const CHART_COLORS = ["#102F47", "#E87D24", "#147044", "#BF141C", "#377EAC", "#7253A2"];
+const CHART_WIDTH = 1000;
+const CHART_HEIGHT = 620;
+
+function salesChartData(rows, summary) {
+    const pick = (key, label, field, limit) => (rows[key] || []).slice(0, limit)
+        .map(row => ({ name: String(row[label] || "Unknown"), value: number(row[field]) }));
+    const share = (value, total) => number(total) === 0 ? 0 : 100 * number(value) / number(total);
+    return [
+        {
+            type: "bar", title: "State-wise sales volume", subtitle: "Top 6 states by invoice volume (Rs)",
+            unit: "Rs", rows: pick("state_wise", "state_name", "volume", 6),
+        },
+        {
+            type: "column", title: "Product-wise quantity", subtitle: "Top 6 products by sold quantity",
+            unit: "Qty", rows: pick("product_wise", "product_name", "qty", 6),
+        },
+        {
+            type: "radar", title: "BDO performance", subtitle: "Top 3 BDOs by sales volume | Share of report totals (%)",
+            unit: "%", axes: ["Bills", "Quantity", "Invoice volume"],
+            rows: (rows.bdo_wise || []).slice(0, 3).map(row => ({
+                name: String(row.bdo_name || "Unknown"),
+                values: [
+                    share(row.bills, summary.total_bills),
+                    share(row.qty, summary.total_qty),
+                    share(row.volume, summary.total_volume),
+                ],
+            })),
+        },
+        {
+            type: "radial", title: "Customer bill share", subtitle: "Top 5 customers by invoice volume | % of total bills",
+            unit: "%", rows: (rows.customer_wise || []).slice(0, 5).map(row => ({
+                name: String(row.customer_name || "Unknown"),
+                value: share(row.bills, summary.total_bills),
+            })),
+        },
+    ];
+}
+
+// Same canvas renderer is used in the React page and in the Excel export.
+// All labels are rendered as text, not as untrusted HTML.
+function renderSalesChart(chart) {
+    const canvas = document.createElement("canvas");
+    canvas.width = CHART_WIDTH * 2;
+    canvas.height = CHART_HEIGHT * 2;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Your browser could not render the report charts.");
+    ctx.scale(2, 2);
+    const W = CHART_WIDTH, H = CHART_HEIGHT;
+    const ink = "#102F47", muted = "#536476", grid = "#DFE6ED";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = grid; ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, W - 2, H - 2);
+    function write(value, x, y, size = 19, color = ink, align = "left", bold = false) {
+        ctx.font = `${bold ? "700" : "400"} ${size}px Arial, sans-serif`;
+        ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "middle";
+        ctx.fillText(String(value), x, y);
+    }
+    function fit(value, maxWidth, size = 18) {
+        const full = String(value);
+        ctx.font = `400 ${size}px Arial, sans-serif`;
+        if (ctx.measureText(full).width <= maxWidth) return full;
+        let s = full;
+        while (s.length > 1 && ctx.measureText(s + "…").width > maxWidth) s = s.slice(0, -1);
+        return s + "…";
+    }
+    function line(x1, y1, x2, y2, color = grid, width = 1.5) {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    }
+    function rect(x, y, w, h, color) {
+        ctx.fillStyle = color; ctx.fillRect(x, y, Math.max(0, w), Math.max(0, h));
+    }
+    function compact(v) {
+        const abs = Math.abs(v);
+        if (abs >= 10000000) return (v / 10000000).toFixed(1).replace(/\.0$/, "") + " Cr";
+        if (abs >= 100000) return (v / 100000).toFixed(1).replace(/\.0$/, "") + " L";
+        if (abs >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, "") + " K";
+        return Number(v.toFixed(1)).toLocaleString("en-IN");
+    }
+    function domain(values) {
+        let min = Math.min(0, ...values), max = Math.max(0, ...values);
+        if (min === max) max = min + 1;
+        const raw = (max - min) / 4;
+        const power = 10 ** Math.floor(Math.log10(raw));
+        const step = ([1, 2, 2.5, 5, 10].find(n => n >= raw / power) || 10) * power;
+        min = Math.floor(min / step) * step;
+        max = Math.ceil(max / step) * step;
+        const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => min + i * step);
+        return { min, max, ticks };
+    }
+    write(chart.title, 30, 38, 30, ink, "left", true);
+    write(chart.subtitle, 30, 77, 19, muted);
+    line(30, 103, W - 30, 103);
+    if (!chart.rows.length) {
+        write("No records found for this period", W / 2, H / 2, 24, muted, "center");
+        return canvas;
+    }
+
+    if (chart.type === "bar") {
+        const { min, max, ticks } = domain(chart.rows.map(r => r.value));
+        const left = 275, right = 770, top = 135, bottom = 543;
+        const x = v => left + (v - min) * (right - left) / (max - min);
+        ticks.forEach(t => { line(x(t), top, x(t), bottom); write(compact(t), x(t), bottom + 25, 16, muted, "center"); });
+        line(x(0), top, x(0), bottom, muted, 2);
+        const step = (bottom - top) / chart.rows.length;
+        chart.rows.forEach((r, i) => {
+            const y = top + step * (i + 0.5);
+            const end = x(r.value);
+            write(fit(r.name, 235, 20), left - 15, y, 20, ink, "right");
+            rect(Math.min(x(0), end), y - 15, Math.abs(end - x(0)), 30, CHART_COLORS[0]);
+            write(fit(money(r.value), 190, 17), 970, y, 17, ink, "right", true);
+        });
+        write("Invoice volume (Rs)", (left + right) / 2, 593, 17, muted, "center");
+    } else if (chart.type === "column") {
+        // Numbered category keys keep long product names readable.
+        const { min, max, ticks } = domain(chart.rows.map(r => r.value));
+        const left = 85, right = 960, top = 132, bottom = 405;
+        const y = v => bottom - (v - min) * (bottom - top) / (max - min);
+        ticks.forEach(t => { line(left, y(t), right, y(t)); write(compact(t), left - 12, y(t), 17, muted, "right"); });
+        line(left, y(0), right, y(0), muted, 2);
+        const step = (right - left) / chart.rows.length;
+        chart.rows.forEach((r, i) => {
+            const x = left + step * (i + .5);
+            const end = y(r.value);
+            const width = Math.min(78, step * .58);
+            rect(x - width / 2, Math.min(y(0), end), width, Math.abs(end - y(0)), CHART_COLORS[1]);
+            write(integer(r.value), x, end + (r.value < 0 ? 17 : -17), 20, ink, "center", true);
+            write(String(i + 1), x, bottom + 24, 19, ink, "center", true);
+            const col = i % 2, row = Math.floor(i / 2);
+            const lx = 40 + col * 485, ly = 480 + row * 42;
+            rect(lx, ly - 9, 16, 16, CHART_COLORS[1]);
+            write(`${i + 1}. ${fit(r.name, 425, 18)}`, lx + 25, ly, 18);
+        });
+    } else if (chart.type === "radar") {
+        const { min, max, ticks } = domain(chart.rows.flatMap(r => r.values));
+        const center = { x: 500, y: 320 }, radius = 157;
+        const angle = i => -Math.PI / 2 + i * Math.PI * 2 / 3;
+        const point = (i, value) => {
+            const distance = radius * (value - min) / (max - min);
+            return [center.x + Math.cos(angle(i)) * distance, center.y + Math.sin(angle(i)) * distance];
+        };
+        const polygon = (values, color, fill, width = 2) => {
+            ctx.beginPath();
+            values.forEach((v, i) => { const [x, y] = point(i, v); if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+            ctx.closePath();
+            if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+            ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+        };
+        ticks.forEach(t => {
+            polygon([t, t, t], t === 0 ? muted : grid, null);
+            write(compact(t) + "%", center.x + 10, point(0, t)[1], 15, muted);
+        });
+        chart.axes.forEach((axis, i) => {
+            const [x,y] = point(i, max);
+            line(center.x, center.y, x, y);
+            write(axis, x + Math.cos(angle(i)) * 62, y + Math.sin(angle(i)) * 30, 20, ink, "center", true);
+        });
+        chart.rows.forEach((r, index) => {
+            const color = CHART_COLORS[index];
+            polygon(r.values, color, color + "20", 3);
+            r.values.forEach((v, i) => {
+                const [x,y] = point(i,v);
+                ctx.beginPath(); ctx.arc(x,y,5,0,Math.PI*2); ctx.fillStyle = color; ctx.fill();
+            });
+            const y = 495 + index * 36;
+            rect(35,y-8,15,15,color);
+            write(fit(r.name, 265, 18), 59,y,18,ink,"left",true);
+            r.values.forEach((v,i) => write(pct(v), 420 + i*235,y,18,ink,"center"));
+        });
+        ["Bills", "Qty", "Volume"].forEach((v,i) => write(v,420+i*235,462,16,muted,"center",true));
+    } else if (chart.type === "radial") {
+        const cx = 265, cy = 352;
+        const outer = 192, band = 24;
+        chart.rows.forEach((r, i) => {
+            const radius = outer - i * (band + 9);
+            const color = CHART_COLORS[i];
+            const share = Math.max(0, Math.min(100, r.value));
+            ctx.lineWidth = band; ctx.lineCap = "round";
+            ctx.beginPath(); ctx.arc(cx,cy,radius,0,Math.PI*2 + 0.0001);
+            ctx.strokeStyle = grid; ctx.stroke();
+            if (share > 0) {
+                ctx.beginPath(); ctx.arc(cx,cy,radius,-Math.PI/2,-Math.PI/2+2*Math.PI*share/100);
+                ctx.strokeStyle = color; ctx.stroke();
+            }
+            const y = 174 + i*83;
+            rect(535,y-10,20,20,color);
+            write(fit(r.name, 325, 20), 568,y,20,ink,"left",true);
+            write(pct(r.value), 955,y+26,22,color,"right",true);
+        });
+        ctx.lineCap = "butt";
+        write("100%",cx,cy-11,22,ink,"center",true);
+        write("= all bills",cx,cy+17,16,muted,"center");
+    }
+    return canvas;
+}
+
+function chartDescription(chart) {
+    return chart.title + ". " + chart.subtitle + ". " + chart.rows.map(row =>
+        row.values ? row.name + ": " + row.values.map(pct).join(", ")
+            : row.name + ": " + (chart.unit === "%" ? pct(row.value) : chart.unit === "Rs" ? money(row.value) : integer(row.value))
+    ).join("; ");
+}
+
+function SalesCharts({ pages, summary }) {
+    const charts = useMemo(() => salesChartData(Object.fromEntries(SECTIONS.map(({ key }) => [key, pages[key].rows])), summary), [pages, summary]);
+    const chartKey = JSON.stringify(charts);
+    const [images, setImages] = useState([]);
+    const [chartError, setChartError] = useState("");
+    useEffect(() => {
+        try {
+            setImages(JSON.parse(chartKey).map(chart => renderSalesChart(chart).toDataURL("image/png")));
+            setChartError("");
+        } catch (error) {
+            setImages([]);
+            setChartError(error.message || "Unable to render charts.");
+        }
+    }, [chartKey]);
+    return (
+        <section className="sales-chart-section" aria-label="Sales charts">
+            <div className="sales-section-heading" style={{ backgroundColor: "#102F47" }}><h5 className="m-0">F. SALES CHARTS</h5></div>
+            {chartError ? <Alert color="warning">{chartError}</Alert> :
+                <div className="sales-chart-grid">
+                    {charts.map((chart, index) => <div className="sales-chart-card" key={chart.type}>
+                        {images[index] && <img src={images[index]} alt={chartDescription(chart)} className="sales-chart-image" />}
+                        <details className="sales-chart-data">
+                            <summary>View chart values</summary>
+                            <ul>
+                                {chart.rows.map((row, i) => <li key={i}>{row.name}: {row.values
+                                    ? row.values.map((v, j) => chart.axes[j] + " " + pct(v)).join(" · ")
+                                    : chart.unit === "%" ? pct(row.value) : chart.unit === "Rs" ? money(row.value) + " Rs" : integer(row.value)}</li>)}
+                            </ul>
+                        </details>
+                    </div>)}
+                </div>}
+        </section>
+    );
+}
+
+// A small ZIP container implementation for XLSX files generated by xlsx-js-style.
+// It accepts STORE entries only, which is why XLSX.write uses compression:false.
+// The export is a standard ZIP32 archive. No external ZIP or chart library.
+function openStoredWorkbookZip(raw) {
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const read16 = offset => view.getUint16(offset, true);
+    const read32 = offset => view.getUint32(offset, true);
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    const entries = new Map();
+    const MAX32 = 0xffffffff;
+    const check = (condition, message) => {
+        if (!condition) throw new Error(message);
+    };
+    let end = -1;
+    for (let p = bytes.length - 22; p >= Math.max(0, bytes.length - 65557); p--) {
+        if (read32(p) === 0x06054b50 && p + 22 + read16(p + 20) === bytes.length) {
+            end = p; break;
+        }
+    }
+    check(end !== -1, "Invalid Excel ZIP archive.");
+    check(read16(end + 4) === 0 && read16(end + 6) === 0, "Multi-disk Excel archives are unsupported.");
+    const count = read16(end + 10);
+    let cursor = read32(end + 16);
+    check(count < 65535 && cursor + read32(end + 12) <= end, "Excel file exceeds the supported ZIP32 size.");
+    for (let i = 0; i < count; i++) {
+        check(cursor + 46 <= end && read32(cursor) === 0x02014b50, "Invalid Excel ZIP directory.");
+        const flags = read16(cursor + 8);
+        const method = read16(cursor + 10);
+        const length = read32(cursor + 20);
+        const nameLength = read16(cursor + 28);
+        const extraLength = read16(cursor + 30);
+        const commentLength = read16(cursor + 32);
+        const local = read32(cursor + 42);
+        check(method === 0 && !(flags & 1) && length === read32(cursor + 24),
+            "Excel writer must produce an uncompressed archive.");
+        check(local + 30 <= bytes.length && read32(local) === 0x04034b50, "Invalid Excel ZIP entry.");
+        const dataStart = local + 30 + read16(local + 26) + read16(local + 28);
+        check(dataStart + length <= bytes.length, "Incomplete Excel ZIP entry.");
+        const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+        entries.set(name, bytes.subarray(dataStart, dataStart + length));
+        cursor += 46 + nameLength + extraLength + commentLength;
+    }
+
+    // Standard CRC-32 for ZIP local and central headers.
+    const table = Uint32Array.from({ length: 256 }, (_, index) => {
+        let c = index;
+        for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        return c >>> 0;
+    });
+    const crc32 = data => {
+        let crc = 0xffffffff;
+        for (const b of data) crc = table[(crc ^ b) & 255] ^ (crc >>> 8);
+        return (crc ^ 0xffffffff) >>> 0;
+    };
+    const write16 = (target, offset, value) => new DataView(target.buffer).setUint16(offset, value, true);
+    const write32 = (target, offset, value) => new DataView(target.buffer).setUint32(offset, value, true);
+
+    return {
+        file(name, data, options = {}) {
+            if (data === undefined) {
+                const entry = entries.get(name);
+                return entry === undefined ? null : { async: async () => decoder.decode(entry) };
+            }
+            const content = options.base64
+                ? Uint8Array.from(atob(data), char => char.charCodeAt(0))
+                : typeof data === "string" ? encoder.encode(data) : data;
+            entries.set(name, content);
+        },
+        generateBlob() {
+            check(entries.size < 65535, "The Excel report has too many ZIP entries.");
+            const parts = [];
+            const central = [];
+            let offset = 0, centralSize = 0;
+            for (const [name, content] of entries) {
+                const filename = encoder.encode(name);
+                const length = content.byteLength;
+                check(filename.length <= 65535 && length < MAX32 && offset + length + 30 + filename.length < MAX32,
+                    "The Excel report is too large. Select a shorter date range.");
+                const crc = crc32(content);
+                const local = new Uint8Array(30 + filename.length);
+                write32(local, 0, 0x04034b50);
+                write16(local, 4, 20);
+                write16(local, 6, 0x0800); // UTF-8 filename
+                write16(local, 8, 0); // STORE
+                write16(local, 12, 0x0021); // DOS date: 1980-01-01
+                write32(local, 14, crc);
+                write32(local, 18, length);
+                write32(local, 22, length);
+                write16(local, 26, filename.length);
+                local.set(filename, 30);
+                const directory = new Uint8Array(46 + filename.length);
+                write32(directory, 0, 0x02014b50);
+                write16(directory, 4, 20);
+                write16(directory, 6, 20);
+                write16(directory, 8, 0x0800);
+                write16(directory, 10, 0);
+                write16(directory, 14, 0x0021);
+                write32(directory, 16, crc);
+                write32(directory, 20, length);
+                write32(directory, 24, length);
+                write16(directory, 28, filename.length);
+                write32(directory, 42, offset);
+                directory.set(filename, 46);
+                parts.push(local, content);
+                central.push(directory);
+                offset += local.length + length;
+                centralSize += directory.length;
+            }
+            check(offset + centralSize + 22 < MAX32, "The Excel report is too large. Select a shorter date range.");
+            const endRecord = new Uint8Array(22);
+            write32(endRecord, 0, 0x06054b50);
+            write16(endRecord, 8, entries.size);
+            write16(endRecord, 10, entries.size);
+            write32(endRecord, 12, centralSize);
+            write32(endRecord, 16, offset);
+            return new Blob([...parts, ...central, endRecord], {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+        },
+    };
+}
+
+// xlsx-js-style cannot embed images. Add standard OOXML DrawingML PNG
+// relationships after it writes the existing styled workbook, preserving
+// its worksheet cells, merges, styles and numeric values.
+async function writeWorkbookWithCharts(workbook, drawings, filename, signal) {
+    const bytes = XLSX.write(workbook, { bookType: "xlsx", type: "array", compression: false });
+    const zip = openStoredWorkbookZip(bytes);
+    const read = async path => {
+        const file = zip.file(path);
+        if (!file) throw new Error("Missing Excel package part: " + path);
+        return file.async("string");
+    };
+    const PKG = "http://schemas.openxmlformats.org/package/2006/relationships";
+    const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const XDR = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+    const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const relDoc = entries => xml + `<Relationships xmlns="${PKG}">${entries.join("")}</Relationships>`;
+    let contentTypes = await read("[Content_Types].xml");
+    const typeEntries = [];
+    if (!/Extension=["']png["']/i.test(contentTypes)) typeEntries.push('<Default Extension="png" ContentType="image/png"/>');
+
+    for (let i = 0; i < drawings.length; i++) {
+        if (signal?.aborted) return;
+        const n = i + 1;
+        const { startRow, charts } = drawings[i];
+        const sheetPath = `xl/worksheets/sheet${n}.xml`;
+        const sheetRelPath = `xl/worksheets/_rels/sheet${n}.xml.rels`;
+        const drawingPath = `xl/drawings/drawing${n}.xml`;
+        const drawingRelPath = `xl/drawings/_rels/drawing${n}.xml.rels`;
+        const imageRels = [];
+        const anchors = [];
+        const marker = (tag, col, row) => `<xdr:${tag}><xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+        charts.forEach((chart, j) => {
+            const picId = j + 1;
+            const imageName = `sales_chart_${n}_${picId}.png`;
+            const imageData = renderSalesChart(chart).toDataURL("image/png").split(",")[1];
+            zip.file(`xl/media/${imageName}`, imageData, { base64: true });
+            imageRels.push(`<Relationship Id="rId${picId}" Type="${REL}/image" Target="../media/${imageName}"/>`);
+            const col = (j % 2) * 21;
+            const row = startRow + Math.floor(j / 2) * 21;
+            anchors.push(`<xdr:twoCellAnchor editAs="oneCell">${marker("from", col, row)}${marker("to", col + 20, row + 20)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${picId}" name="Sales Chart ${picId}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${picId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`);
+        });
+        zip.file(drawingPath, xml + `<xdr:wsDr xmlns:xdr="${XDR}" xmlns:a="${A}" xmlns:r="${REL}">${anchors.join("")}</xdr:wsDr>`);
+        zip.file(drawingRelPath, relDoc(imageRels));
+        const rel = `<Relationship Id="rIdSalesCharts" Type="${REL}/drawing" Target="../drawings/drawing${n}.xml"/>`;
+        const existing = zip.file(sheetRelPath);
+        zip.file(sheetRelPath, existing ? (await existing.async("string")).replace("</Relationships>", rel + "</Relationships>") : relDoc([rel]));
+        const sheetXml = await read(sheetPath);
+        if (/<drawing\b/.test(sheetXml)) throw new Error("The worksheet already contains drawings.");
+        zip.file(sheetPath, sheetXml.replace("</worksheet>", `<drawing xmlns:r="${REL}" r:id="rIdSalesCharts"/></worksheet>`));
+        typeEntries.push(`<Override PartName="/${drawingPath}" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
+    }
+    zip.file("[Content_Types].xml", contentTypes.replace("</Types>", typeEntries.join("") + "</Types>"));
+    const blob = zip.generateBlob();
+    if (signal?.aborted) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 // One Excel worksheet matching the reference: A across the top, B/C/D
@@ -246,13 +704,19 @@ function buildSalesWorksheet(allRows, summary, dates, familyName) {
     writeSpan(row,0,LAST_COL,"A/E volume = Qty × Price | B/C/D volume = invoice total | % = section volume ÷ corresponding grand volume × 100. Product bill counts may overlap.",
         cellStyle({ bordered:false, bold:true }));
     heights[row++]={hpt:28};
+    // F. Reserve a two-by-two chart area below the original report notes.
+    row++;
+    writeSpan(row, 0, LAST_COL, "F. SALES CHARTS", cellStyle({ fill: "102F47", bold: true, color: "FFFFFF", size: 13 }));
+    heights[row++] = { hpt: 29 };
+    const chartStart = row;
+    for (let i = 0; i < 41; i++, row++) heights[row] = { hpt: 18 };
     if (row > 1048576) throw new Error("Report exceeds the Excel worksheet row limit. Select a shorter date range.");
 
     sheet["!ref"]=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:row-1,c:LAST_COL}});
     sheet["!merges"]=merges;
     sheet["!rows"]=heights;
     sheet["!cols"]=Array.from({length:41},()=>({wch:4.8}));
-    return sheet;
+    return { sheet, chartStart };
 }
 
 function ReportTotalRow({ section, summary }) {
@@ -312,8 +776,8 @@ function GroupRows({ section, rows }) {
 }
 
 function ReportSection({ section, page, summary, busy, error, onLoad }) {
-    const scrollRef = useRef(null);
-    const sentinelRef = useRef(null);
+    const scrollRef = React.useRef(null);
+    const sentinelRef = React.useRef(null);
     const hasNext = Boolean(page.next);
 
     // Each table has an independent vertical scroll container.
@@ -392,8 +856,8 @@ function ReportResults({ token, dates, familyId, familyName }) {
     const [busy, setBusy] = useState({});
     const [errors, setErrors] = useState({});
     const [attempt, setAttempt] = useState(0);
-    const controller = useRef(null);
-    const locks = useRef(new Set());
+    const controller = React.useRef(null);
+    const locks = React.useRef(new Set());
 
     useEffect(() => {
         const current = new AbortController();
@@ -494,6 +958,7 @@ function ReportResults({ token, dates, familyId, familyName }) {
                     A/E volume = Qty × Price | B/C/D volume = invoice total | % = section volume ÷ corresponding grand volume × 100.
                     Product bill counts can overlap.
                 </p>
+                <SalesCharts pages={pages} summary={summary} />
             </div>
         </>
     );
@@ -561,7 +1026,7 @@ function uniqueSheetName(name, used) {
     return result;
 }
 
-function FamilySalesReports({ token, dates }) {
+function FamilySalesReports({ token, dates, notify }) {
     const [families, setFamilies] = useState([]);
     const [selectedId, setSelectedId] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -569,8 +1034,8 @@ function FamilySalesReports({ token, dates }) {
     const [attempt, setAttempt] = useState(0);
     const [exporting, setExporting] = useState(false);
     const [exportProgress, setExportProgress] = useState("");
-    const controller = useRef(null);
-    const exportLock = useRef(false);
+    const controller = React.useRef(null);
+    const exportLock = React.useRef(false);
 
     useEffect(() => {
         const current = new AbortController();
@@ -605,6 +1070,7 @@ function FamilySalesReports({ token, dates }) {
         setExporting(true);
         const workbook = XLSX.utils.book_new();
         const used = new Set();
+        const drawings = [];
         try {
             // Export all eligible families, not only the selected tab.
             for (let i = 0; i < families.length; i++) {
@@ -612,14 +1078,17 @@ function FamilySalesReports({ token, dates }) {
                 setExportProgress(`Exporting ${i + 1}/${families.length}: ${family.name}`);
                 const { allRows, summary } = await fetchFamilyExport(token, dates, family.id, current.signal);
                 if (current.signal.aborted) return;
-                const worksheet = buildSalesWorksheet(allRows, summary, dates, family.name);
-                XLSX.utils.book_append_sheet(workbook, worksheet, uniqueSheetName(family.name, used));
+                const { sheet, chartStart } = buildSalesWorksheet(allRows, summary, dates, family.name);
+                XLSX.utils.book_append_sheet(workbook, sheet, uniqueSheetName(family.name, used));
+                drawings.push({ startRow: chartStart, charts: salesChartData(allRows, summary) });
             }
             if (current.signal.aborted) return;
-            XLSX.writeFile(workbook, `MEXPO_Sales_Report_${dates.start}_to_${dates.end}.xlsx`);
-            toast.success("Department-wise report exported successfully");
+            setExportProgress("Building final Excel file with sales charts...");
+            await writeWorkbookWithCharts(workbook, drawings, `MEXPO_Sales_Report_${dates.start}_to_${dates.end}.xlsx`, current.signal);
+            if (current.signal.aborted) return;
+            notify("success", "Department-wise report exported successfully");
         } catch (error) {
-            if (!current.signal.aborted) toast.error(errorText(error));
+            if (!current.signal.aborted) notify("danger", errorText(error));
         } finally {
             exportLock.current = false;
             if (!current.signal.aborted) {
@@ -666,11 +1135,19 @@ export default function AllInOneSalesReport() {
     const [fromDate, setFromDate] = useState(today);
     const [toDate, setToDate] = useState(today);
     const [applied, setApplied] = useState({ start: today, end: today, version: 0 });
+    const [notification, setNotification] = useState(null);
+    const notify = useCallback((color, message) => setNotification({ color, message }), []);
+    useEffect(() => {
+        if (!notification) return;
+        const timeout = setTimeout(() => setNotification(null), 3000);
+        return () => clearTimeout(timeout);
+    }, [notification]);
+
 
     const applyFilter = (event) => {
         event.preventDefault();
-        if (!fromDate || !toDate) return toast.error("Please select both dates.");
-        if (fromDate > toDate) return toast.error("Start Date cannot be greater than End Date.");
+        if (!fromDate || !toDate) return notify("danger", "Please select both dates.");
+        if (fromDate > toDate) return notify("danger", "Start Date cannot be greater than End Date.");
         setApplied((previous) => ({ start: fromDate, end: toDate, version: previous.version + 1 }));
     };
 
@@ -684,6 +1161,10 @@ export default function AllInOneSalesReport() {
     return (
         <div className="page-content mexpo-sales-report">
             <style>{`
+                .mexpo-sales-report .sales-notification { position:fixed; top:22px; right:22px; z-index:1100; display:flex; align-items:center; justify-content:space-between; gap:18px; max-width:calc(100vw - 44px); width:340px; padding:15px 17px; border:1px solid #d8dfe7; border-radius:6px; background:#fff; color:#102f47; box-shadow:0 4px 18px #0002; font-size:14px; }
+                .mexpo-sales-report .sales-notification-success { border-left:5px solid #147044; }
+                .mexpo-sales-report .sales-notification-danger { border-left:5px solid #bf141c; }
+                .mexpo-sales-report .sales-notification button { background:none; color:inherit; border:0; font-size:21px; cursor:pointer; }
                 .mexpo-sales-report .sales-family-toolbar { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px; }
                 .mexpo-sales-report .sales-family-buttons { display:flex; flex:1 1 280px; flex-wrap:wrap; gap:8px; }
                 .mexpo-sales-report .sales-family-buttons .btn { font-weight:600; white-space:normal; text-align:center; }
@@ -724,10 +1205,22 @@ export default function AllInOneSalesReport() {
                 .mexpo-sales-report .sales-grand-total { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 22px; background:#fff; color:#a90000; padding:16px 0 8px; font-size:14px; font-weight:700; }
                 .mexpo-sales-report .sales-reconciliation { color:#a90000; margin:10px 0 4px; font-size:13px; font-weight:700; }
                 .mexpo-sales-report .sales-report-note { color:#333; font-size:12px; margin:0; }
+                .mexpo-sales-report .sales-chart-section { margin-top:24px; }
+                .mexpo-sales-report .sales-chart-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:10px; }
+                .mexpo-sales-report .sales-chart-card { min-width:0; background:#fff; border:1px solid #e2e2e2; }
+                .mexpo-sales-report .sales-chart-image { display:block; width:100%; height:auto; }
+                .mexpo-sales-report .sales-chart-data { padding:8px 12px; font-size:12px; color:#536476; }
+                .mexpo-sales-report .sales-chart-data summary { cursor:pointer; font-weight:600; }
+                .mexpo-sales-report .sales-chart-data ul { margin:8px 0 0; padding-left:20px; overflow-wrap:anywhere; }
+                @media(max-width:900px) { .mexpo-sales-report .sales-chart-grid { grid-template-columns:1fr; } }
                 @media(max-width:1199px) { .mexpo-sales-report .sales-layout { grid-template-columns:1fr; } }
                 @media(max-width:767px) { .mexpo-sales-report .sales-paper { padding:14px 10px; } }
             `}</style>
-            <ToastContainer position="top-right" autoClose={3000} />
+            {notification && <div className={`sales-notification sales-notification-${notification.color}`}
+                role={notification.color === "danger" ? "alert" : "status"}>
+                <span>{notification.message}</span>
+                <button type="button" onClick={() => setNotification(null)} aria-label="Dismiss notification">×</button>
+            </div>}
             <Card className="mb-4">
                 <CardBody>
                     <form onSubmit={applyFilter}>
@@ -752,7 +1245,7 @@ export default function AllInOneSalesReport() {
             </Card>
             {/* Remounting cancels stale requests and resets all pagination
                 and scroll positions whenever the user applies a filter. */}
-            <FamilySalesReports key={`${applied.start}:${applied.end}:${applied.version}`} token={token} dates={applied} />
+            <FamilySalesReports key={`${applied.start}:${applied.end}:${applied.version}`} token={token} dates={applied} notify={notify} />
         </div>
     );
 }

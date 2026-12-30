@@ -953,7 +953,16 @@ const SidebarContent = (props) => {
                     <Link to="/daily/finance/report/">{props.t("Daily Finance Report")}</Link>
                   </li>
                   <li>
+                    <Link to="/bdm-territory-sales-report/">{props.t("BDM Territory Sales Report")}</Link>
+                  </li>
+                  <li>
                     <Link to="/reports/sales/all-in-one/">{props.t("MEXPO - SALES REPORT - ALL IN ONE SHEET")}</Link>
+                  </li>
+                  <li>
+                    <Link to="/daily/return/summary/">{props.t("MEXPO - DAILY RETURN SUMMARY")}</Link>
+                  </li>
+                  <li>
+                    <Link to="/customer/address/report/">{props.t("MEXPO - CUSTOMER SHIPPING ADDRESS DATA")}</Link>
                   </li>
                 </ul>
               </li>

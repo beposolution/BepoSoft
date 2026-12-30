@@ -504,6 +504,9 @@ import RackWiseProductReport from "../pages/Resports/RackWiseProductReport";
 import MyMonthlySalary from "../pages/Staff/MyMonthlySalary";
 import AllInOneSalesReport from "../pages/Resports/AllInOneSalesReport";
 import DailyFinanceReport from "../pages/Resports/DailyFinanceReport";
+import DailyReturnSummary from "../pages/Resports/DailyReturnSummary";
+import CustomerShippingAddressReport from "../pages/Resports/CustomerShippingAddressReport";
+import BDMTerritorySalesReport from "../pages/Resports/BDMTerritorySalesReport";
 
 
 
@@ -852,6 +855,9 @@ const authProtectedRoutes = [
   { path: "/admin/sales/cd/report/view/", component: <SalesCDReport /> },
   { path: "/reports/sales/all-in-one/", component: <AllInOneSalesReport /> },
   { path: "/daily/finance/report/", component: <DailyFinanceReport /> },
+  { path: "/daily/return/summary/", component: <DailyReturnSummary /> },
+  { path: "/customer/address/report/", component: <CustomerShippingAddressReport /> },
+  { path: "/bdm-territory-sales-report/", component: <BDMTerritorySalesReport /> },
 
 
   // LPO
